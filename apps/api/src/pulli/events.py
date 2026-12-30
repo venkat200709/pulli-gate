@@ -7,7 +7,7 @@ from pulli.dots import Advice, Dot, DotResult
 from pulli.intake import Given
 from pulli.intent import Baseline, IntentSpec, Outside, Question
 from pulli.repair_rule import Judged, Problem, Reason
-from pulli.shapes import Frozen
+from pulli.shapes import Frozen, types_of
 
 Stage = Literal["understand", "retrieve", "generate", "screen", "validate", "check", "repair", "prove"]
 Outcome = Literal["closed", "open", "invalid"]
@@ -194,6 +194,7 @@ Payload = Annotated[
     Field(discriminator="type"),
 ]
 
+TYPES = types_of(Payload)
 payloads: TypeAdapter[Payload] = TypeAdapter(Payload)
 
 

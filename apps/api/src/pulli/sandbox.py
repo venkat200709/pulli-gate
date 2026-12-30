@@ -70,7 +70,8 @@ class DockerSandbox:
     async def tools(self) -> dict[str, str]:
         code, image, error = await docker("image", "inspect", "--format", "{{.Id}}", self.image)
         if code:
-            raise SandboxUnavailable(error.strip()[-300:] or "The sandbox image is missing")
+            missing = "no such image" in error.lower()
+            raise SandboxUnavailable(f"Build {self.image} first" if missing else "Docker is not answering")
         if self._tools[0] != image:
             self._tools = (image, (await self.run("tools", {}, quiet))["tools"])
         return self._tools[1]
