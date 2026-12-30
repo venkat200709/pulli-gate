@@ -196,7 +196,7 @@ resource "aws_vpc_security_group_ingress_rule" "web_support" {
   ip_protocol       = "tcp"
   from_port         = 22
   to_port           = 22
-  cidr_ipv4         = "0.0.0.0/0"
+  cidr_ipv4         = "203.0.113.0/24"
 }
 
 resource "aws_instance" "web" {
