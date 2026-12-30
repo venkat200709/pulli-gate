@@ -1,0 +1,16 @@
+{
+  "name": "@pulli/kolam",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./kolam.js"
+    },
+    "./seed": {
+      "types": "./seed.d.ts",
+      "default": "./seed.js"
+    }
+  }
+}

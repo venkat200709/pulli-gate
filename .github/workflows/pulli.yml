@@ -1,0 +1,22 @@
+name: Pulli
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pulli-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pulli:
+    name: Pulli
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: venkat200709/pulli-gate@main

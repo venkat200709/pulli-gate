@@ -1,0 +1,761 @@
+benchmarks:
+  cis-aws-7.1.0:
+    title: CIS AWS Foundations Benchmark v7.1.0
+    default: true
+    link: https://www.cisecurity.org/benchmark/amazon_web_services
+  cis-aws-5.0.0:
+    title: CIS AWS Foundations Benchmark v5.0.0
+    default: false
+    link: https://www.cisecurity.org/benchmark/amazon_web_services
+
+controls:
+  - slug: s3-block-public-access
+    title: Block public access
+    summary: The bucket turns on all four public access blocks, so no ACL or policy can open it to the internet.
+    when_open: An ACL or a policy could open this bucket to the internet.
+    numbers: {cis-aws-7.1.0: "3.1.4", cis-aws-5.0.0: "2.1.4"}
+    seen_in: {security_hub: [S3.1, S3.8], prowler: [s3_bucket_level_public_access_block, s3_account_level_public_access_blocks]}
+    applies_to: [aws_s3_bucket]
+    checks:
+      - {tool: opa, id: pulli.s3_public_access_block}
+      - {tool: checkov, id: CKV_AWS_53, through: aws_s3_bucket_public_access_block.bucket, line: block_public_acls}
+      - {tool: checkov, id: CKV_AWS_54, through: aws_s3_bucket_public_access_block.bucket, line: block_public_policy}
+      - {tool: checkov, id: CKV_AWS_55, through: aws_s3_bucket_public_access_block.bucket, line: ignore_public_acls}
+      - {tool: checkov, id: CKV_AWS_56, through: aws_s3_bucket_public_access_block.bucket, line: restrict_public_buckets}
+    proposed_by: Claude
+    reviewed_by:
+
+  - slug: s3-require-tls
+    title: Refuse plain HTTP
+    summary: The bucket policy refuses every request that does not arrive over TLS.
+    when_open: Requests over plain HTTP are accepted.
+    numbers: {cis-aws-7.1.0: "3.1.1", cis-aws-5.0.0: "2.1.1"}
+    seen_in: {security_hub: [S3.5], prowler: [s3_bucket_secure_transport_policy]}
+    applies_to: [aws_s3_bucket]
+    snippet: pass-jsonencode
+    checks:
+      - {tool: opa, id: pulli.s3_require_tls, written_in: aws_s3_bucket_policy.bucket, line: Condition}
+    proposed_by: Claude
+    reviewed_by:
+
+  - slug: s3-encrypt-with-managed-key
+    title: Encrypt with a managed key
+    summary: The bucket encrypts new objects with a KMS key, so reading them also needs permission to use that key. A bucket that receives S3 access logs uses AES256 instead, because S3 cannot deliver logs to a bucket with a KMS key.
+    when_open: New objects are not encrypted with a KMS key.
+    numbers: {cis-aws-7.1.0: "3.1.5"}
+    applies_to: [aws_s3_bucket]
+    replaces: [CKV_AWS_145]
+    snippet_for_access_logs: pass-access-logs
+    checks:
+      - {tool: opa, id: pulli.s3_encryption, written_in: aws_s3_bucket_server_side_encryption_configuration.bucket, line: sse_algorithm}
+    proposed_by: Claude
+    reviewed_by:
+
+  - slug: s3-no-public-principal
+    title: Keep outsiders out
+    summary: No statement in the bucket policy allows everyone, unless a condition limits it to a known account, organisation or network. Add an Allow statement only when the request names who needs access.
+    when_open: The bucket policy lets anyone in.
+    numbers: {cis-aws-7.1.0: "2.21"}
+    seen_in: {prowler: [s3_bucket_policy_public_write_access]}
+    applies_to: [aws_s3_bucket]
+    replaces: [CKV_AWS_70]
+    snippet: pass-only-denies
+    checks:
+      - {tool: opa, id: pulli.s3_no_public_principal, written_in: aws_s3_bucket_policy.bucket, line: Principal}
+    proposed_by: Claude
+    reviewed_by:
+
+  - slug: kms-rotate-keys
+    title: Rotate the key every year
+    summary: The key changes its key material automatically, so one leaked version opens only what was written with it.
+    when_open: The key never changes its key material.
+    numbers: {cis-aws-7.1.0: "4.6", cis-aws-5.0.0: "3.6"}
+    seen_in: {security_hub: [KMS.4], prowler: [kms_cmk_rotation_enabled]}
+    applies_to: [aws_kms_key]
+    replaces: [CKV_AWS_7]
+    checks:
+      - {tool: opa, id: pulli.kms_rotation, line: enable_key_rotation}
+    proposed_by: Claude
+    reviewed_by:
+
+  - slug: kms-no-public-principal
+    title: Keep outsiders away from the key
+    summary: No statement in the key policy allows everyone, unless a condition limits it to a known account, organisation or network. A key without a policy of its own is already limited to this account.
+    when_open: The key policy lets anyone use the key.
+    numbers: {cis-aws-7.1.0: "2.21"}
+    seen_in: {prowler: [kms_key_not_publicly_accessible]}
+    applies_to: [aws_kms_key]
+    replaces: [CKV_AWS_33]
+    checks:
+      - {tool: opa, id: pulli.kms_no_public_principal, line: Principal}
+    proposed_by: Claude
+    reviewed_by:
+
+  - slug: iam-no-full-admin
+    title: Grant only what is needed
+    summary: No policy allows every action on every resource. Each statement names the actions and the resources that the task needs.
+    when_open: A policy allows every action on everything.
+    numbers: {cis-aws-7.1.0: "2.14", cis-aws-5.0.0: "1.15"}
+    seen_in: {prowler: [iam_aws_attached_policy_no_administrative_privileges, iam_customer_attached_policy_no_administrative_privileges]}
+    applies_to: [aws_iam_policy, aws_iam_role, aws_iam_group, aws_iam_user]
+    replaces: [CKV_AWS_62, CKV_AWS_274]
+    checks:
+      - {tool: opa, id: pulli.iam_no_full_admin, line: Action}
+    proposed_by: Claude
+    reviewed_by:
+
+  - slug: iam-users-through-groups
+    title: Give people rights through groups
+    summary: Users have no policy of their own. They join a group, and the group holds the rights.
+    when_open: This user has rights that no group shows.
+    numbers: {cis-aws-7.1.0: "2.13", cis-aws-5.0.0: "1.14"}
+    seen_in: {security_hub: [IAM.2], prowler: [iam_policy_attached_only_to_group_or_roles]}
+    applies_to: [aws_iam_user]
+    replaces: [CKV_AWS_40]
+    checks:
+      - {tool: opa, id: pulli.iam_users_through_groups}
+    proposed_by: Claude
+    reviewed_by:
+
+  - slug: iam-no-cloudshell
+    title: Keep CloudShell limited
+    summary: Nobody gets the AWS policy that allows unlimited use of CloudShell, because it can move files out of the account.
+    when_open: Files can leave the account through CloudShell.
+    numbers: {cis-aws-7.1.0: "2.20", cis-aws-5.0.0: "1.21"}
+    seen_in: {security_hub: [IAM.27], prowler: [iam_policy_cloudshell_admin_not_attached]}
+    applies_to: [aws_iam_role, aws_iam_group, aws_iam_user]
+    checks:
+      - {tool: opa, id: pulli.iam_no_cloudshell, line: policy_arn}
+    proposed_by: Claude
+    reviewed_by:
+
+  - slug: iam-password-length
+    title: Ask for long passwords
+    summary: Passwords have at least 14 characters.
+    when_open: Short passwords are accepted.
+    numbers: {cis-aws-7.1.0: "2.8", cis-aws-5.0.0: "1.7"}
+    seen_in: {security_hub: [IAM.15], prowler: [iam_password_policy_minimum_length_14]}
+    applies_to: [aws_iam_account_password_policy]
+    replaces: [CKV_AWS_10]
+    checks:
+      - {tool: opa, id: pulli.iam_password_length, line: minimum_password_length}
+    proposed_by: Claude
+    reviewed_by:
+
+  - slug: iam-password-reuse
+    title: Refuse old passwords
+    summary: A new password must differ from the last 24.
+    when_open: People can go back to a password they used before.
+    numbers: {cis-aws-7.1.0: "2.9", cis-aws-5.0.0: "1.8"}
+    seen_in: {security_hub: [IAM.16], prowler: [iam_password_policy_reuse_24]}
+    applies_to: [aws_iam_account_password_policy]
+    replaces: [CKV_AWS_13]
+    checks:
+      - {tool: opa, id: pulli.iam_password_reuse, line: password_reuse_prevention}
+    proposed_by: Claude
+    reviewed_by:
+
+  - slug: ec2-imdsv2
+    title: Protect the server's credentials
+    summary: The metadata service answers only requests that carry a session token, so a web flaw cannot read the server's credentials.
+    when_open: A flaw in the web application could read the server's credentials.
+    numbers: {cis-aws-7.1.0: "6.7", cis-aws-5.0.0: "5.7"}
+    seen_in: {security_hub: [EC2.8], prowler: [ec2_instance_imdsv2_enabled]}
+    applies_to: [aws_instance]
+    checks:
+      - {tool: checkov, id: CKV_AWS_79, line: http_tokens}
+    proposed_by: Claude
+    reviewed_by:
+
+  - slug: ec2-instance-role
+    title: Give the server a role
+    summary: The server gets its AWS rights from an instance role, so no access key is stored on it.
+    when_open: The server has no role, so its programs would need stored access keys.
+    numbers: {cis-aws-7.1.0: "2.16", cis-aws-5.0.0: "1.17"}
+    seen_in: {prowler: [ec2_instance_profile_attached]}
+    applies_to: [aws_instance]
+    checks:
+      - {tool: checkov, id: CKV2_AWS_41, line: iam_instance_profile}
+    proposed_by: Claude
+    reviewed_by:
+
+  - slug: ec2-encrypt-volumes
+    title: Encrypt the disks
+    summary: Every disk of the server is encrypted.
+    when_open: At least one disk is not encrypted.
+    numbers: {cis-aws-7.1.0: "6.1.1", cis-aws-5.0.0: "5.1.1"}
+    seen_in: {security_hub: [EC2.7], prowler: [ec2_ebs_default_encryption, ec2_ebs_volume_encryption]}
+    applies_to: [aws_instance, aws_ebs_volume]
+    replaces: [CKV_AWS_3, CKV_AWS_8]
+    checks:
+      - {tool: opa, id: pulli.ec2_encrypt_volumes, line: encrypted}
+    proposed_by: Claude
+    reviewed_by:
+
+  - slug: sg-no-admin-ports-ipv4
+    title: Hide SSH and remote desktop
+    summary: No rule lets the whole IPv4 internet reach ports 22 or 3389.
+    when_open: Anyone on the IPv4 internet can try to sign in to the server.
+    numbers: {cis-aws-7.1.0: "6.3", cis-aws-5.0.0: "5.3"}
+    seen_in:
+      security_hub: [EC2.53]
+      prowler:
+        - ec2_securitygroup_allow_ingress_from_internet_to_all_ports
+        - ec2_securitygroup_allow_ingress_from_internet_to_tcp_port_22
+        - ec2_securitygroup_allow_ingress_from_internet_to_tcp_port_3389
+    applies_to: [aws_security_group]
+    replaces: [CKV_AWS_24, CKV_AWS_25, CKV_AWS_277]
+    checks:
+      - {tool: opa, id: pulli.sg_admin_ports_ipv4, line: cidr_block}
+    proposed_by: Claude
+    reviewed_by:
+
+  - slug: sg-no-admin-ports-ipv6
+    title: Hide SSH and remote desktop on IPv6
+    summary: No rule lets the whole IPv6 internet reach ports 22 or 3389.
+    when_open: Anyone on the IPv6 internet can try to sign in to the server.
+    numbers: {cis-aws-7.1.0: "6.4", cis-aws-5.0.0: "5.4"}
+    seen_in:
+      security_hub: [EC2.54]
+      prowler:
+        - ec2_securitygroup_allow_ingress_from_internet_to_all_ports
+        - ec2_securitygroup_allow_ingress_from_internet_to_tcp_port_22
+        - ec2_securitygroup_allow_ingress_from_internet_to_tcp_port_3389
+    applies_to: [aws_security_group]
+    replaces: [CKV_AWS_24, CKV_AWS_25, CKV_AWS_277]
+    checks:
+      - {tool: opa, id: pulli.sg_admin_ports_ipv6, line: ipv6_cidr_block}
+    proposed_by: Claude
+    reviewed_by:
+
+  - slug: sg-no-public-file-sharing
+    title: Hide Windows file sharing
+    summary: No rule lets the internet reach port 445.
+    when_open: Anyone on the internet can reach shared folders.
+    numbers: {cis-aws-7.1.0: "6.1.2", cis-aws-5.0.0: "5.1.2"}
+    seen_in: {prowler: [ec2_instance_port_cifs_exposed_to_internet]}
+    applies_to: [aws_security_group]
+    checks:
+      - {tool: opa, id: pulli.sg_public_file_sharing, line: cidr_block}
+    proposed_by: Claude
+    reviewed_by:
+
+  - slug: vpc-flow-logs
+    title: Record network traffic
+    summary: A flow log records at least the refused traffic of the whole network.
+    when_open: Refused traffic leaves no trace.
+    numbers: {cis-aws-7.1.0: "4.7", cis-aws-5.0.0: "3.7"}
+    seen_in: {security_hub: [EC2.6], prowler: [vpc_flow_logs_enabled]}
+    applies_to: [aws_vpc]
+    replaces: [CKV2_AWS_11]
+    checks:
+      - {tool: opa, id: pulli.vpc_flow_logs, written_in: aws_flow_log.vpc_id, line: traffic_type}
+    proposed_by: Claude
+    reviewed_by:
+
+  - slug: vpc-closed-default-group
+    title: Close the default security group
+    summary: The stack takes over the network's default security group and leaves it without rules, so nothing gets access by accident.
+    when_open: A resource without its own security group can talk to others.
+    numbers: {cis-aws-7.1.0: "6.5", cis-aws-5.0.0: "5.5"}
+    seen_in: {security_hub: [EC2.2], prowler: [ec2_securitygroup_default_restrict_traffic]}
+    applies_to: [aws_vpc]
+    replaces: [CKV2_AWS_12]
+    checks:
+      - {tool: opa, id: pulli.vpc_closed_default_group, written_in: aws_default_security_group.vpc_id, line: vpc_id}
+    proposed_by: Claude
+    reviewed_by:
+
+  - slug: vpc-no-admin-ports-in-acls
+    title: Hide SSH and remote desktop at the network's edge
+    summary: The stack takes over the network's default ACL, because AWS leaves it open to everyone. No rule lets the internet reach ports 22 or 3389. Replies to outgoing connections use ports 1024 to 65535, so a rule with a lower number refuses 3389 first.
+    when_open: The network's edge lets the internet through to SSH or remote desktop.
+    numbers: {cis-aws-7.1.0: "6.2", cis-aws-5.0.0: "5.2"}
+    seen_in:
+      security_hub: [EC2.21]
+      prowler: [ec2_networkacl_allow_ingress_any_port, ec2_networkacl_allow_ingress_tcp_port_22, ec2_networkacl_allow_ingress_tcp_port_3389]
+    applies_to: [aws_vpc, aws_network_acl]
+    replaces: [CKV_AWS_231, CKV_AWS_232]
+    checks:
+      - {tool: opa, id: pulli.acl_admin_ports, written_in: aws_default_network_acl.default_network_acl_id, line: ingress}
+    proposed_by: Claude
+    reviewed_by:
+
+  - slug: rds-encrypt-storage
+    title: Encrypt the database
+    summary: The database encrypts its storage, backups and copies.
+    when_open: The stored data is not encrypted.
+    numbers: {cis-aws-7.1.0: "3.2.1", cis-aws-5.0.0: "2.2.1"}
+    seen_in: {security_hub: [RDS.3], prowler: [rds_instance_storage_encrypted]}
+    applies_to: [aws_db_instance]
+    checks:
+      - {tool: checkov, id: CKV_AWS_16, line: storage_encrypted}
+    proposed_by: Claude
+    reviewed_by:
+
+  - slug: rds-minor-upgrades
+    title: Install small updates by itself
+    summary: The database installs minor versions automatically, which bring security fixes.
+    when_open: Security fixes wait until someone installs them.
+    numbers: {cis-aws-7.1.0: "3.2.2", cis-aws-5.0.0: "2.2.2"}
+    seen_in: {security_hub: [RDS.13], prowler: [rds_instance_minor_version_upgrade_enabled]}
+    applies_to: [aws_db_instance]
+    checks:
+      - {tool: checkov, id: CKV_AWS_226, line: auto_minor_version_upgrade}
+    proposed_by: Claude
+    reviewed_by:
+
+  - slug: rds-not-public
+    title: Keep the database off the internet
+    summary: The database has no public address.
+    when_open: The database can be reached from the internet.
+    numbers: {cis-aws-7.1.0: "3.2.3", cis-aws-5.0.0: "2.2.3"}
+    seen_in: {security_hub: [RDS.2], prowler: [rds_instance_no_public_access]}
+    applies_to: [aws_db_instance]
+    checks:
+      - {tool: checkov, id: CKV_AWS_17, line: publicly_accessible}
+    proposed_by: Claude
+    reviewed_by:
+
+  - slug: rds-two-zones
+    title: Keep a standby in a second zone
+    summary: A standby in another zone takes over when the first fails. It doubles the cost of the database.
+    when_open: The database stops when its zone fails.
+    numbers: {cis-aws-7.1.0: "3.2.4", cis-aws-5.0.0: "2.2.4"}
+    seen_in: {security_hub: [RDS.5, RDS.15], prowler: [rds_instance_multi_az, rds_cluster_multi_az]}
+    applies_to: [aws_db_instance]
+    checks:
+      - {tool: checkov, id: CKV_AWS_157, line: multi_az}
+    proposed_by: Claude
+    reviewed_by:
+
+  - slug: rds-deletion-protection
+    title: Protect the database from deletion
+    summary: The database cannot be deleted until someone turns the protection off.
+    when_open: One wrong command can delete the database.
+    numbers: {cis-aws-7.1.0: "3.2.5"}
+    seen_in: {prowler: [rds_instance_deletion_protection]}
+    applies_to: [aws_db_instance]
+    checks:
+      - {tool: checkov, id: CKV_AWS_293, line: deletion_protection}
+    proposed_by: Claude
+    reviewed_by:
+
+  - slug: efs-encrypt
+    title: Encrypt the shared folder
+    summary: The file system encrypts what it stores. This can only be set when it is created.
+    when_open: The stored files are not encrypted.
+    numbers: {cis-aws-7.1.0: "3.3.1", cis-aws-5.0.0: "2.3.1"}
+    seen_in: {security_hub: [EFS.1, EFS.8], prowler: [efs_encryption_at_rest_enabled]}
+    applies_to: [aws_efs_file_system]
+    checks:
+      - {tool: checkov, id: CKV_AWS_42, line: encrypted}
+    proposed_by: Claude
+    reviewed_by:
+
+  - slug: cloudtrail-all-regions
+    title: Record every region
+    summary: The trail is running and records every management event, reads and writes, in all regions.
+    when_open: Some actions in the account leave no trace.
+    numbers: {cis-aws-7.1.0: "4.1", cis-aws-5.0.0: "3.1"}
+    seen_in: {security_hub: [CloudTrail.1], prowler: [cloudtrail_multi_region_enabled]}
+    applies_to: [aws_cloudtrail]
+    replaces: [CKV_AWS_67, CKV_AWS_251]
+    checks:
+      - {tool: opa, id: pulli.cloudtrail_all_regions, line: is_multi_region_trail}
+    proposed_by: Claude
+    reviewed_by:
+
+  - slug: cloudtrail-validate-logs
+    title: Notice changed records
+    summary: The trail signs its files, so a changed or deleted record can be noticed.
+    when_open: Nobody would notice a changed record.
+    numbers: {cis-aws-7.1.0: "4.2", cis-aws-5.0.0: "3.2"}
+    seen_in: {security_hub: [CloudTrail.4], prowler: [cloudtrail_log_file_validation_enabled]}
+    applies_to: [aws_cloudtrail]
+    checks:
+      - {tool: checkov, id: CKV_AWS_36, line: enable_log_file_validation}
+    proposed_by: Claude
+    reviewed_by:
+
+  - slug: cloudtrail-log-bucket-access
+    title: Record who reads the trail
+    summary: The bucket that receives the trail writes its own access logs to a second bucket.
+    when_open: Nobody can see who read the records.
+    numbers: {cis-aws-7.1.0: "4.4", cis-aws-5.0.0: "3.4"}
+    seen_in: {security_hub: [CloudTrail.7], prowler: [cloudtrail_logs_s3_bucket_access_logging_enabled]}
+    applies_to: [aws_cloudtrail]
+    checks:
+      - {tool: opa, id: pulli.cloudtrail_log_bucket_access, line: s3_bucket_name}
+    proposed_by: Claude
+    reviewed_by:
+
+  - slug: cloudtrail-encrypt-with-kms
+    title: Encrypt the trail with a key
+    summary: The trail encrypts its files with a KMS key, so reading them also needs permission to use that key.
+    when_open: Anyone who can read the bucket can read the trail.
+    numbers: {cis-aws-7.1.0: "4.5", cis-aws-5.0.0: "3.5"}
+    seen_in: {security_hub: [CloudTrail.2], prowler: [cloudtrail_kms_encryption_enabled]}
+    applies_to: [aws_cloudtrail]
+    checks:
+      - {tool: checkov, id: CKV_AWS_35, line: kms_key_id}
+    proposed_by: Claude
+    reviewed_by:
+
+  - slug: cloudtrail-object-writes
+    title: Record changes to stored files
+    summary: The trail records every write to an object in every bucket.
+    when_open: Nobody can see who changed or deleted a stored file.
+    numbers: {cis-aws-7.1.0: "4.8", cis-aws-5.0.0: "3.8"}
+    seen_in: {prowler: [cloudtrail_s3_dataevents_write_enabled]}
+    applies_to: [aws_cloudtrail]
+    checks:
+      - {tool: opa, id: pulli.cloudtrail_object_writes, line: event_selector}
+    proposed_by: Claude
+    reviewed_by:
+
+  - slug: cloudtrail-object-reads
+    title: Record who reads stored files
+    summary: The trail records every read of an object in every bucket.
+    when_open: Nobody can see who read a stored file.
+    numbers: {cis-aws-7.1.0: "4.9", cis-aws-5.0.0: "3.9"}
+    seen_in: {prowler: [cloudtrail_s3_dataevents_read_enabled]}
+    applies_to: [aws_cloudtrail]
+    checks:
+      - {tool: opa, id: pulli.cloudtrail_object_reads, line: event_selector}
+    proposed_by: Claude
+    reviewed_by:
+
+not_visible:
+  - slug: s3-mfa-delete
+    title: Ask for a second factor to delete
+    why: Only the root user can turn this on, with a one-time code, so no Terraform can prove it.
+    numbers: {cis-aws-7.1.0: "3.1.2", cis-aws-5.0.0: "2.1.2"}
+    applies_to: [aws_s3_bucket]
+  - slug: s3-classify-data
+    title: Find and classify sensitive data
+    why: This is a review of the stored files, which happens in the account after the bucket is in use.
+    numbers: {cis-aws-7.1.0: "3.1.3", cis-aws-5.0.0: "2.1.3"}
+    applies_to: [aws_s3_bucket]
+  - slug: org-central-root
+    title: Manage root access in one place
+    why: This is set once for the whole organisation, not in a stack.
+    numbers: {cis-aws-7.1.0: "2.1.1"}
+    applies_to: []
+  - slug: org-guardrails
+    title: Set limits for every account
+    why: This is set once for the whole organisation, not in a stack.
+    numbers: {cis-aws-7.1.0: "2.1.2"}
+    applies_to: []
+  - slug: org-empty-management-account
+    title: Keep work out of the management account
+    why: A stack does not say which account it will be applied to.
+    numbers: {cis-aws-7.1.0: "2.1.3"}
+    applies_to: []
+  - slug: org-units
+    title: Group accounts by purpose
+    why: This is set once for the whole organisation, not in a stack.
+    numbers: {cis-aws-7.1.0: "2.1.4"}
+    applies_to: []
+  - slug: org-delegate-policies
+    title: Hand policy management to another account
+    why: This is set once for the whole organisation, not in a stack.
+    numbers: {cis-aws-7.1.0: "2.1.5"}
+    applies_to: []
+  - slug: org-delegate-services
+    title: Hand service management to other accounts
+    why: This is set once for the whole organisation, not in a stack.
+    numbers: {cis-aws-7.1.0: "2.1.6"}
+    applies_to: []
+  - slug: account-contact
+    title: Keep the contact details current
+    why: Contact details belong to the account, and only a person knows if they are current.
+    numbers: {cis-aws-7.1.0: "2.2", cis-aws-5.0.0: "1.1"}
+    applies_to: []
+  - slug: account-security-contact
+    title: Name a security contact
+    why: The contact belongs to the account, not to a stack.
+    numbers: {cis-aws-7.1.0: "2.3", cis-aws-5.0.0: "1.2"}
+    applies_to: []
+  - slug: root-no-access-key
+    title: Have no access key for root
+    why: The root user is not part of any stack. Look at it in the account.
+    numbers: {cis-aws-7.1.0: "2.4", cis-aws-5.0.0: "1.3"}
+    applies_to: []
+  - slug: root-mfa
+    title: Protect root with a second factor
+    why: The root user is not part of any stack. Look at it in the account.
+    numbers: {cis-aws-7.1.0: "2.5", cis-aws-5.0.0: "1.4"}
+    applies_to: []
+  - slug: root-hardware-mfa
+    title: Protect root with a hardware key
+    why: The root user is not part of any stack. Look at it in the account.
+    numbers: {cis-aws-7.1.0: "2.6", cis-aws-5.0.0: "1.5"}
+    applies_to: []
+  - slug: root-unused
+    title: Do not use root for daily work
+    why: Only the records of the account show when root was used.
+    numbers: {cis-aws-7.1.0: "2.7", cis-aws-5.0.0: "1.6"}
+    applies_to: []
+  - slug: iam-user-mfa
+    title: Ask people for a second factor
+    why: Each person registers their own device after the user exists.
+    numbers: {cis-aws-7.1.0: "2.10", cis-aws-5.0.0: "1.9"}
+    applies_to: []
+  - slug: iam-no-key-at-setup
+    title: Create no access key together with a password
+    why: Keys are also made in the console, where a stack cannot see them.
+    numbers: {cis-aws-5.0.0: "1.10"}
+    applies_to: []
+  - slug: iam-unused-credentials
+    title: Turn off what nobody uses
+    why: Only the account knows when a password or key was last used.
+    numbers: {cis-aws-7.1.0: "2.11", cis-aws-5.0.0: "1.11"}
+    applies_to: []
+  - slug: iam-one-active-key
+    title: Keep one active key per person
+    why: Keys are also made in the console, where a stack cannot see them.
+    numbers: {cis-aws-5.0.0: "1.12"}
+    applies_to: []
+  - slug: iam-rotate-keys
+    title: Replace access keys every 90 days
+    why: A stack does not show the age of a key.
+    numbers: {cis-aws-7.1.0: "2.12", cis-aws-5.0.0: "1.13"}
+    applies_to: []
+  - slug: iam-support-role
+    title: Have a role for AWS Support
+    why: One role serves the whole account, and a stack cannot show if it is already there.
+    numbers: {cis-aws-7.1.0: "2.15", cis-aws-5.0.0: "1.16"}
+    applies_to: []
+  - slug: iam-expired-certificates
+    title: Remove expired certificates
+    why: Expiry depends on the day, and old certificates sit outside the stack.
+    numbers: {cis-aws-7.1.0: "2.17", cis-aws-5.0.0: "1.18"}
+    applies_to: []
+  - slug: iam-access-analyzer
+    title: Look for access from outside in every region
+    why: It is turned on once per account and region, outside any one stack.
+    numbers: {cis-aws-7.1.0: "2.18", cis-aws-5.0.0: "1.19"}
+    applies_to: []
+  - slug: iam-central-sign-in
+    title: Manage people in one place
+    why: How people sign in is decided for the organisation, not in a stack.
+    numbers: {cis-aws-7.1.0: "2.19", cis-aws-5.0.0: "1.20"}
+    applies_to: []
+  - slug: config-every-region
+    title: Record configuration in every region
+    why: It is turned on once per account and region, outside any one stack.
+    numbers: {cis-aws-7.1.0: "4.3", cis-aws-5.0.0: "3.3"}
+    applies_to: []
+  - slug: security-hub
+    title: Turn on Security Hub
+    why: It is turned on once per account and region, outside any one stack.
+    numbers: {cis-aws-7.1.0: "5.16", cis-aws-5.0.0: "4.16"}
+    applies_to: []
+  - slug: ai-rotate-api-keys
+    title: Replace AI service keys every 90 days
+    why: A stack does not show the age of a key.
+    numbers: {cis-aws-7.1.0: "7.1.6"}
+    applies_to: []
+  - slug: ai-watch-for-gaps
+    title: Notice AI calls without a guardrail
+    why: Only the records of the account show each call.
+    numbers: {cis-aws-7.1.0: "7.2.2"}
+    applies_to: []
+  - slug: ai-data-retention
+    title: Match how long AI data is kept
+    why: This is a setting of the account, not of a stack.
+    numbers: {cis-aws-7.1.0: "7.3.2"}
+    applies_to: []
+
+not_covered:
+  - slug: other-public-policies
+    title: Keep outsiders away from queues, topics, functions and secrets
+    why: Pulli reads the policies of buckets and keys. It does not read the policies of other services yet.
+    numbers: {cis-aws-7.1.0: "2.21"}
+    applies_to: [aws_sqs_queue, aws_sns_topic, aws_lambda_function, aws_secretsmanager_secret]
+  - slug: front-end-logs
+    title: Keep access logs of web front ends
+    why: Pulli does not check load balancers, CloudFront or API Gateway yet.
+    numbers: {cis-aws-7.1.0: "4.10"}
+    applies_to: [aws_lb, aws_cloudfront_distribution, aws_api_gateway_stage, aws_apigatewayv2_stage]
+  - slug: watch-api-refusals
+    title: Watch for refused API calls
+    why: It needs a filter on the trail's log group and an alarm. Code can show both, but Pulli does not check them yet.
+    numbers: {cis-aws-7.1.0: "5.1", cis-aws-5.0.0: "4.1"}
+    applies_to: [aws_cloudtrail]
+  - slug: watch-sign-in-without-mfa
+    title: Watch for sign-ins without a second factor
+    why: It needs a filter on the trail's log group and an alarm. Code can show both, but Pulli does not check them yet.
+    numbers: {cis-aws-7.1.0: "5.2", cis-aws-5.0.0: "4.2"}
+    applies_to: [aws_cloudtrail]
+  - slug: watch-root-use
+    title: Watch for use of root
+    why: It needs a filter on the trail's log group and an alarm. Code can show both, but Pulli does not check them yet.
+    numbers: {cis-aws-7.1.0: "5.3", cis-aws-5.0.0: "4.3"}
+    applies_to: [aws_cloudtrail]
+  - slug: watch-iam-changes
+    title: Watch for changes to IAM policies
+    why: It needs a filter on the trail's log group and an alarm. Code can show both, but Pulli does not check them yet.
+    numbers: {cis-aws-7.1.0: "5.4", cis-aws-5.0.0: "4.4"}
+    applies_to: [aws_cloudtrail]
+  - slug: watch-trail-changes
+    title: Watch for changes to the trail
+    why: It needs a filter on the trail's log group and an alarm. Code can show both, but Pulli does not check them yet.
+    numbers: {cis-aws-7.1.0: "5.5", cis-aws-5.0.0: "4.5"}
+    applies_to: [aws_cloudtrail]
+  - slug: watch-failed-sign-ins
+    title: Watch for failed sign-ins
+    why: It needs a filter on the trail's log group and an alarm. Code can show both, but Pulli does not check them yet.
+    numbers: {cis-aws-7.1.0: "5.6", cis-aws-5.0.0: "4.6"}
+    applies_to: [aws_cloudtrail]
+  - slug: watch-key-removal
+    title: Watch for keys that are disabled or deleted
+    why: It needs a filter on the trail's log group and an alarm. Code can show both, but Pulli does not check them yet.
+    numbers: {cis-aws-7.1.0: "5.7", cis-aws-5.0.0: "4.7"}
+    applies_to: [aws_cloudtrail]
+  - slug: watch-bucket-policy-changes
+    title: Watch for changes to bucket policies
+    why: It needs a filter on the trail's log group and an alarm. Code can show both, but Pulli does not check them yet.
+    numbers: {cis-aws-7.1.0: "5.8", cis-aws-5.0.0: "4.8"}
+    applies_to: [aws_cloudtrail]
+  - slug: watch-config-changes
+    title: Watch for changes to AWS Config
+    why: It needs a filter on the trail's log group and an alarm. Code can show both, but Pulli does not check them yet.
+    numbers: {cis-aws-7.1.0: "5.9", cis-aws-5.0.0: "4.9"}
+    applies_to: [aws_cloudtrail]
+  - slug: watch-security-group-changes
+    title: Watch for changes to security groups
+    why: It needs a filter on the trail's log group and an alarm. Code can show both, but Pulli does not check them yet.
+    numbers: {cis-aws-7.1.0: "5.10", cis-aws-5.0.0: "4.10"}
+    applies_to: [aws_cloudtrail]
+  - slug: watch-acl-changes
+    title: Watch for changes to network ACLs
+    why: It needs a filter on the trail's log group and an alarm. Code can show both, but Pulli does not check them yet.
+    numbers: {cis-aws-7.1.0: "5.11", cis-aws-5.0.0: "4.11"}
+    applies_to: [aws_cloudtrail]
+  - slug: watch-gateway-changes
+    title: Watch for changes to network gateways
+    why: It needs a filter on the trail's log group and an alarm. Code can show both, but Pulli does not check them yet.
+    numbers: {cis-aws-7.1.0: "5.12", cis-aws-5.0.0: "4.12"}
+    applies_to: [aws_cloudtrail]
+  - slug: watch-route-changes
+    title: Watch for changes to route tables
+    why: It needs a filter on the trail's log group and an alarm. Code can show both, but Pulli does not check them yet.
+    numbers: {cis-aws-7.1.0: "5.13", cis-aws-5.0.0: "4.13"}
+    applies_to: [aws_cloudtrail]
+  - slug: watch-vpc-changes
+    title: Watch for changes to networks
+    why: It needs a filter on the trail's log group and an alarm. Code can show both, but Pulli does not check them yet.
+    numbers: {cis-aws-7.1.0: "5.14", cis-aws-5.0.0: "4.14"}
+    applies_to: [aws_cloudtrail]
+  - slug: watch-organisation-changes
+    title: Watch for changes to the organisation
+    why: It needs a filter on the trail's log group and an alarm. Code can show both, but Pulli does not check them yet.
+    numbers: {cis-aws-7.1.0: "5.15", cis-aws-5.0.0: "4.15"}
+    applies_to: [aws_cloudtrail]
+  - slug: vpc-peering-routes
+    title: Keep routes between networks narrow
+    why: Pulli does not check connections between networks yet.
+    numbers: {cis-aws-7.1.0: "6.6", cis-aws-5.0.0: "5.6"}
+    applies_to: [aws_vpc_peering_connection]
+  - slug: vpc-endpoints
+    title: Reach AWS services without the internet
+    why: A stack does not say which AWS services its programs call, so Pulli does not judge this yet.
+    numbers: {cis-aws-7.1.0: "6.8"}
+    applies_to: [aws_vpc]
+  - slug: ai-least-privilege
+    title: Limit who may call a model
+    why: Pulli does not build or check generative AI services yet.
+    numbers: {cis-aws-7.1.0: "7.1.1"}
+    applies_to: []
+  - slug: ai-separate-roles
+    title: Separate using models from managing them
+    why: Pulli does not build or check generative AI services yet.
+    numbers: {cis-aws-7.1.0: "7.1.2"}
+    applies_to: []
+  - slug: ai-agent-roles
+    title: Limit what an agent may do
+    why: Pulli does not build or check generative AI services yet.
+    numbers: {cis-aws-7.1.0: "7.1.3"}
+    applies_to: []
+  - slug: ai-approved-models
+    title: Allow only approved models
+    why: Pulli does not build or check generative AI services yet.
+    numbers: {cis-aws-7.1.0: "7.1.4"}
+    applies_to: []
+  - slug: ai-role-trust
+    title: Tie AI service roles to this account
+    why: Pulli does not build or check generative AI services yet.
+    numbers: {cis-aws-7.1.0: "7.1.5"}
+    applies_to: []
+  - slug: ai-guardrail-everywhere
+    title: Put a guardrail on every model call
+    why: Pulli does not build or check generative AI services yet.
+    numbers: {cis-aws-7.1.0: "7.2.1"}
+    applies_to: []
+  - slug: ai-guardrail-independent
+    title: Keep guardrails independent of the agent
+    why: Pulli does not build or check generative AI services yet.
+    numbers: {cis-aws-7.1.0: "7.2.3"}
+    applies_to: []
+  - slug: ai-guardrail-filters
+    title: Filter harmful content and prompt attacks
+    why: Pulli does not build or check generative AI services yet.
+    numbers: {cis-aws-7.1.0: "7.2.4"}
+    applies_to: []
+  - slug: ai-guardrail-personal-data
+    title: Filter personal data
+    why: Pulli does not build or check generative AI services yet.
+    numbers: {cis-aws-7.1.0: "7.2.5"}
+    applies_to: []
+  - slug: ai-guardrail-grounding
+    title: Check that answers follow their sources
+    why: Pulli does not build or check generative AI services yet.
+    numbers: {cis-aws-7.1.0: "7.2.6"}
+    applies_to: []
+  - slug: ai-encryption
+    title: Encrypt AI resources with a managed key
+    why: Pulli does not build or check generative AI services yet.
+    numbers: {cis-aws-7.1.0: "7.3.1"}
+    applies_to: []
+  - slug: ai-trail-events
+    title: Record AI calls in the trail
+    why: Pulli does not build or check generative AI services yet.
+    numbers: {cis-aws-7.1.0: "7.4.1"}
+    applies_to: []
+  - slug: ai-invocation-logs
+    title: Log each model call
+    why: Pulli does not build or check generative AI services yet.
+    numbers: {cis-aws-7.1.0: "7.4.2"}
+    applies_to: []
+  - slug: ai-protect-logs
+    title: Protect the logs of model calls
+    why: Pulli does not build or check generative AI services yet.
+    numbers: {cis-aws-7.1.0: "7.4.3"}
+    applies_to: []
+  - slug: ai-ingestion-logs
+    title: Log what a knowledge base takes in
+    why: Pulli does not build or check generative AI services yet.
+    numbers: {cis-aws-7.1.0: "7.4.4"}
+    applies_to: []
+  - slug: ai-private-endpoint
+    title: Reach AI services without the internet
+    why: Pulli does not build or check generative AI services yet.
+    numbers: {cis-aws-7.1.0: "7.5.1"}
+    applies_to: []
+  - slug: ai-private-jobs
+    title: Run AI jobs in a closed network
+    why: Pulli does not build or check generative AI services yet.
+    numbers: {cis-aws-7.1.0: "7.5.2"}
+    applies_to: []
+  - slug: ai-private-vectors
+    title: Keep vector stores off the internet
+    why: Pulli does not build or check generative AI services yet.
+    numbers: {cis-aws-7.1.0: "7.5.3"}
+    applies_to: []
+  - slug: ai-private-marketplace
+    title: Isolate marketplace models
+    why: Pulli does not build or check generative AI services yet.
+    numbers: {cis-aws-7.1.0: "7.5.4"}
+    applies_to: []

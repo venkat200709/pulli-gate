@@ -1,0 +1,37 @@
+name: Pulli comment
+description: Answers a pull request with the result of Pulli's check. It reads that result as data and never runs code of the pull request
+author: N. Venkatesan and Neethivendhan.T
+
+runs:
+  using: composite
+  steps:
+    - name: Fetch the result
+      continue-on-error: true
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      with:
+        name: pulli-gate
+        path: ${{ runner.temp }}/pulli
+        run-id: ${{ github.event.workflow_run.id }}
+        github-token: ${{ github.token }}
+    - name: Install Pulli
+      shell: bash
+      run: |
+        pip install --quiet uv==0.11.32
+        uv sync --project "$GITHUB_ACTION_PATH/../apps/api" --locked --no-dev --quiet
+    - name: Answer the pull request
+      id: answer
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+      run: |
+        "$GITHUB_ACTION_PATH/../apps/api/.venv/bin/pulli" comment "$RUNNER_TEMP/pulli" --event "$GITHUB_EVENT_PATH"
+        if [ -f "$RUNNER_TEMP/pulli/pulli.sarif" ]; then echo "sarif=true" >>"$GITHUB_OUTPUT"; fi
+    - name: Show the open checks beside the code
+      if: ${{ !github.event.repository.private && steps.answer.outputs.ref && steps.answer.outputs.sarif }}
+      uses: github/codeql-action/upload-sarif@faf3e3d1797bc5b1e86869552ce4a683cbc8d678
+      with:
+        sarif_file: ${{ runner.temp }}/pulli/pulli.sarif
+        ref: ${{ steps.answer.outputs.ref }}
+        sha: ${{ steps.answer.outputs.commit }}
+        category: pulli
+        wait-for-processing: true

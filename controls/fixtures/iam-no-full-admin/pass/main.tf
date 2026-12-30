@@ -1,0 +1,11 @@
+resource "aws_iam_policy" "reader" {
+  name_prefix = "reader-"
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = ["cloudwatch:GetMetricData", "cloudwatch:ListMetrics"]
+      Resource = "*"
+    }]
+  })
+}

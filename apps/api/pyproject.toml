@@ -1,0 +1,78 @@
+[project]
+name = "pulli"
+version = "0.1.0"
+description = "Turns a plain-English request into AWS Terraform that passes the CIS checks that apply to it"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "alembic>=1.20.1",
+    "chromadb>=1.5.9",
+    "fastapi>=0.170.1",
+    "httpx>=0.29.0",
+    "langgraph>=1.3.6",
+    "mcp>=2.4.1",
+    "mini-racer>=0.14.1",
+    "numpy>=2.6.0",
+    "opentelemetry-exporter-otlp-proto-http>=1.46.2",
+    "opentelemetry-sdk>=1.46.2",
+    "procrastinate>=3.12.0",
+    "psycopg[binary,pool]>=3.3.11",
+    "pydantic>=2.14.4",
+    "pydantic-settings>=2.16.4",
+    "python-hcl2>=8.3.0",
+    "pyyaml>=6.0.5",
+    "sqlalchemy[asyncio]>=2.1.10",
+    "tokenizers<1",
+    "typst>=0.15.2",
+    "uvicorn>=0.58.0",
+]
+
+[project.scripts]
+pulli = "pulli.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.11,<0.12"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "hypothesis>=6.179.0",
+    "pyright>=1.1.414",
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "pytest-xdist>=3.9.0",
+    "ruff>=0.17.8",
+]
+
+[tool.ruff]
+line-length = 120
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF", "C4", "PTH", "S", "ASYNC", "N"]
+ignore = ["RUF001", "S101", "N818"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S", "ASYNC110"]
+"src/pulli/sandbox.py" = ["S108"]
+
+[tool.pyright]
+include = ["src"]
+typeCheckingMode = "strict"
+reportMissingTypeStubs = false
+reportUnknownMemberType = false
+reportUnknownVariableType = false
+reportUnknownArgumentType = false
+reportUnknownLambdaType = false
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+addopts = "-q --strict-markers --dist loadgroup"
+markers = [
+    "sandbox: needs Docker and the sandbox image",
+    "database: needs Postgres",
+    "emulator: deploys to the emulator, needs Docker, the sandbox image and the emulator image",
+    "solutions: judges a good answer to every benchmark prompt, needs Docker and about ten minutes",
+]
+testpaths = ["tests"]
+pythonpath = ["../../infra/sandbox"]

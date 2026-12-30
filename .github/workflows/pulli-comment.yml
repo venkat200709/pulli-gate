@@ -1,0 +1,22 @@
+name: Pulli comment
+
+on:
+  workflow_run:
+    workflows: [Pulli]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  comment:
+    name: Comment
+    if: github.event.workflow_run.event != 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+      pull-requests: write
+      security-events: write
+    steps:
+      - uses: venkat200709/pulli-gate/comment@main

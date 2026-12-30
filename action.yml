@@ -1,0 +1,64 @@
+name: Pulli
+description: Checks the Terraform that a pull request changes against the CIS AWS Foundations Benchmark, and fails while a check is open
+author: N. Venkatesan and Neethivendhan.T
+branding:
+  icon: check-circle
+  color: green
+
+inputs:
+  code:
+    description: A folder that already holds the code as a Git repository. Leave it out, and the action fetches the code
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Fetch the code without keeping the token
+      if: ${{ !inputs.code }}
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        path: .pulli-code
+        fetch-depth: 2
+        persist-credentials: false
+    - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
+    - name: Build the sandbox, or take it from the cache
+      uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc
+      with:
+        context: ${{ github.action_path }}/infra/sandbox
+        load: true
+        tags: pulli/sandbox:local
+        cache-from: type=gha,scope=pulli-sandbox
+        cache-to: ${{ github.event_name != 'pull_request' && 'type=gha,scope=pulli-sandbox,mode=max' || '' }}
+        provenance: false
+    - name: Install Pulli
+      shell: bash
+      run: |
+        pip install --quiet uv==0.11.32
+        uv sync --project "$GITHUB_ACTION_PATH/apps/api" --locked --no-dev --quiet
+    - name: Check the stacks that changed
+      id: gate
+      shell: bash
+      env:
+        BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
+        CODE: ${{ inputs.code || '.pulli-code' }}
+        OUT: ${{ runner.temp }}/pulli
+      run: |
+        status=0
+        "$GITHUB_ACTION_PATH/apps/api/.venv/bin/pulli" gate \
+          --repository "$CODE" ${BASE:+--base "$BASE"} --output "$OUT" || status=$?
+        cat "$OUT/summary.md" >>"$GITHUB_STEP_SUMMARY"
+        echo "status=$status" >>"$GITHUB_OUTPUT"
+    - name: Keep the result and the evidence
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      with:
+        name: pulli-gate
+        path: ${{ runner.temp }}/pulli
+        retention-days: 30
+        overwrite: true
+    - name: Block the merge while the line is open
+      shell: bash
+      env:
+        STATUS: ${{ steps.gate.outputs.status }}
+      run: |
+        rm -rf .pulli-code
+        exit "$STATUS"
