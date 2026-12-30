@@ -205,6 +205,7 @@ controls:
         - ec2_securitygroup_allow_ingress_from_internet_to_tcp_port_3389
     applies_to: [aws_security_group]
     replaces: [CKV_AWS_24, CKV_AWS_25, CKV_AWS_277]
+    snippet_beside: pass-rule-beside
     checks:
       - {tool: opa, id: pulli.sg_admin_ports_ipv4, line: cidr_block}
     proposed_by: Claude
@@ -223,6 +224,7 @@ controls:
         - ec2_securitygroup_allow_ingress_from_internet_to_tcp_port_3389
     applies_to: [aws_security_group]
     replaces: [CKV_AWS_24, CKV_AWS_25, CKV_AWS_277]
+    snippet_beside: pass-rule-beside
     checks:
       - {tool: opa, id: pulli.sg_admin_ports_ipv6, line: ipv6_cidr_block}
     proposed_by: Claude
@@ -235,6 +237,7 @@ controls:
     numbers: {cis-aws-7.1.0: "6.1.2", cis-aws-5.0.0: "5.1.2"}
     seen_in: {prowler: [ec2_instance_port_cifs_exposed_to_internet]}
     applies_to: [aws_security_group]
+    snippet_beside: pass-rule-beside
     checks:
       - {tool: opa, id: pulli.sg_public_file_sharing, line: cidr_block}
     proposed_by: Claude

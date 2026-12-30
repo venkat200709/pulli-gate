@@ -42,6 +42,7 @@ class Control(Entry):
     replaces: tuple[str, ...] = ()
     snippet: str = "pass"
     snippet_for_access_logs: str | None = None
+    snippet_beside: str | None = None
     checks: tuple[Check, ...] = Field(min_length=1)
     proposed_by: str
     reviewed_by: Literal["Venkatesan", "Neethivendhan"] | None
@@ -104,6 +105,13 @@ class Library:
     def answered(self, benchmark: str) -> set[str]:
         controls = [item for item in self.controls.values() if benchmark in item.numbers]
         return {name for item in controls for name in (*item.replaces, *(check.id for check in item.checks))}
+
+    def settings_beside(self, slug: str, kind: str) -> dict[str, str]:
+        if (fixture := self.controls[slug].snippet_beside) is None:
+            return {}
+        blocks = hcl.blocks((self.home / "fixtures" / slug / fixture / "main.tf").read_text())
+        text = next((block.text for block in blocks if block.labels[0] == kind), "")
+        return {name: text[start:end].strip() for name, (start, end) in hcl.settings(text).items()}
 
     def snippet(self, slug: str, name: str, access_logs: bool = False) -> str:
         control = self.controls[slug]

@@ -1,4 +1,5 @@
-from collections.abc import Sequence
+import re
+from collections.abc import Iterable, Sequence
 
 from pydantic import Field
 
@@ -15,6 +16,8 @@ from pulli.stages.prove import files_of
 from pulli.state import RunState
 from pulli.verdict import Verdict, verdict
 
+EXAMPLES = re.compile(r"203\.0\.113\.0/24|2001:db8::/32", re.IGNORECASE)
+
 
 class Stopped(Exception):
     def __init__(self, message: str, next_step: str) -> None:
@@ -30,6 +33,7 @@ class Result(Frozen):
     rounds: tuple[str, ...] = ()
     assumed: tuple[str, ...] = ()
     left_out: tuple[str, ...] = ()
+    to_do: tuple[str, ...] = ()
     code: dict[str, str] = Field(default_factory=dict[str, str])
     bundle: bytes | None = None
 
@@ -55,6 +59,14 @@ def rounds_of(state: RunState) -> tuple[str, ...]:
     return tuple(said)
 
 
+def _to_do(before: Iterable[str], after: Iterable[str]) -> tuple[str, ...]:
+    known, found = (set(EXAMPLES.findall(" ".join(texts))) for texts in (before, after))
+    return tuple(
+        f"{item} is an example address that nobody has. Put in the range that may really connect, or remove the rule"
+        for item in sorted(found - known)
+    )
+
+
 async def _finish(tools: Tools, journal: MemoryJournal, files: Sequence[File] | None = None) -> tuple[RunState, Result]:
     done = await carry_on(tools, journal)
     state = done.state
@@ -74,6 +86,7 @@ async def _finish(tools: Tools, journal: MemoryJournal, files: Sequence[File] | 
         rounds=rounds_of(state),
         assumed=tuple(item.because for item in intent.assumptions) if intent and files is None else (),
         left_out=intent.left_out if intent else (),
+        to_do=_to_do((file.text for file in files or ()), changed.values()),
         code={file.name: file.text for file in sorted(given, key=lambda file: file.name)},
         bundle=done.bundle,
     )
