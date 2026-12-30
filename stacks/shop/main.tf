@@ -190,15 +190,6 @@ resource "aws_vpc_security_group_ingress_rule" "web_https" {
   cidr_ipv4         = "0.0.0.0/0"
 }
 
-resource "aws_vpc_security_group_ingress_rule" "web_support" {
-  security_group_id = aws_security_group.web.id
-  description       = "Support logs in from home"
-  ip_protocol       = "tcp"
-  from_port         = 22
-  to_port           = 22
-  cidr_ipv4         = "203.0.113.0/24"
-}
-
 resource "aws_instance" "web" {
   ami                         = data.aws_ami.web.id
   instance_type               = "t3.micro"
