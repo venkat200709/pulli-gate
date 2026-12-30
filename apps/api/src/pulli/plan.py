@@ -2,6 +2,7 @@ import re
 from collections.abc import Iterator
 from typing import Any
 
+CALLS = re.compile(r"^(?:module\.[\w-]+(?:\[(?:\"[^\"]*\"|[^\]]*)\])?\.)+")
 Plan = dict[str, Any]
 Resource = dict[str, Any]
 
@@ -10,6 +11,14 @@ def _walk(module: dict[str, Any]) -> Iterator[Resource]:
     yield from module.get("resources", [])
     for child in module.get("child_modules", []):
         yield from _walk(child)
+
+
+def in_its_module(address: str) -> str:
+    return CALLS.sub("", address)
+
+
+def kind_of(address: str) -> str:
+    return in_its_module(address).split(".")[0]
 
 
 def without_index(address: str) -> str:

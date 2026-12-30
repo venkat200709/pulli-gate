@@ -5,7 +5,8 @@ from typing import Any
 from urllib.parse import quote
 
 from pulli.library import Library
-from pulli.places import Place
+from pulli.places import Place, within
+from pulli.recipe import VERSION
 from pulli.verdict import Check, Fault, Verdict
 
 SCHEMA = "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json"
@@ -17,7 +18,7 @@ def _print(*parts: str) -> dict[str, str]:
 
 
 def _location(folder: str, place: Place) -> list[dict[str, Any]]:
-    uri = f"{folder}/{place.file}" if folder else place.file
+    uri = within(folder, place.file)
     region = {"startLine": place.line}
     return [{"physicalLocation": {"artifactLocation": {"uri": quote(uri)}, "region": region}}]
 
@@ -83,7 +84,7 @@ def sarif(library: Library, benchmark: str, verdicts: Sequence[tuple[str, Verdic
     rules = _rules(library, benchmark)
     places = {rule["id"]: at for at, rule in enumerate(rules)}
     run = {
-        "tool": {"driver": {"name": "Pulli", "semanticVersion": "0.1.0", "rules": rules}},
+        "tool": {"driver": {"name": "Pulli", "semanticVersion": VERSION, "rules": rules}},
         "columnKind": "utf16CodeUnits",
         "results": [{**result, "ruleIndex": places[result["ruleId"]]} for result in results],
         "properties": {"benchmark": benchmark, "library": library.version, "runs": [item.run for _, item, _ in stacks]},

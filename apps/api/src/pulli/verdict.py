@@ -50,7 +50,9 @@ class Verdict(Frozen):
     missing: tuple[str, ...] = ()
     advice: tuple[str, ...] = ()
     uncovered: tuple[str, ...] = ()
+    scripts: tuple[str, ...] = ()
     tools: dict[str, str] = Field(default_factory=dict[str, str])
+    repairable: bool = True
 
     @property
     def open(self) -> tuple[Check, ...]:
@@ -144,5 +146,7 @@ def verdict(
         missing=tuple(loss.message for loss in standing.judged.losses) if standing.judged else (),
         advice=advice_of(events, standing.number),
         uncovered=tuple(item["title"] for item in known.get("not_covered_yet", ())),
+        scripts=standing.scripts_unread,
         tools=known.get("tools", {}),
+        repairable=state.given is None or state.given.is_plain,
     )

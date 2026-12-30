@@ -96,11 +96,20 @@ class RunsEngine(Frozen):
         return f"run {self.engine}"
 
 
-class ServesWeb(Frozen):
-    kind: Literal["serves_web"] = "serves_web"
+class Port(Frozen):
+    protocol: Literal["tcp", "udp"] = "tcp"
+    number: int = Field(ge=1, le=65535)
 
     def __str__(self) -> str:
-        return "answer HTTPS from the internet"
+        return f"{self.protocol.upper()} port {self.number}"
+
+
+class ServesWeb(Frozen):
+    kind: Literal["serves_web"] = "serves_web"
+    port: Port | None = None
+
+    def __str__(self) -> str:
+        return f"answer {self.port or 'HTTPS'} from the internet"
 
 
 class StaysInside(Frozen):
@@ -272,6 +281,7 @@ class Folder(Part):
 class Server(Part):
     type: Literal["aws_instance"] = "aws_instance"
     open_to_internet: bool = False
+    port: Port | None = None
     stores_in: tuple[Name, ...] = ()
 
 
@@ -295,10 +305,13 @@ class Key(Part):
 
 class Role(Part):
     type: Literal["aws_iam_role"] = "aws_iam_role"
+    used_by: tuple[Account, ...] = ()
+    reads_everything: bool = False
 
 
 class Group(Part):
     type: Literal["aws_iam_group"] = "aws_iam_group"
+    reads_everything: bool = False
 
 
 class PasswordPolicy(Part):
@@ -314,6 +327,35 @@ Required = Annotated[
 class Assumption(Frozen):
     field: str
     because: str
+
+
+class Extra(Frozen):
+    type: str = Field(pattern=r"^aws_[a-z0-9_]{1,80}$")
+    name: Name
+    asked: Label
+
+    @property
+    def address(self) -> str:
+        return f"{self.type}.{self.name}"
+
+    @property
+    def id(self) -> str:
+        return self.address
+
+
+class AskedSetting(Frozen):
+    address: str = Field(pattern=r"^aws_[a-z0-9_]{1,80}\.[a-z][a-z0-9_]{0,60}$")
+    setting: str = Field(pattern=r"^[a-z][a-z0-9_]{0,60}$")
+    value: str | None = Field(default=None, max_length=1000)
+    asked: Label
+
+    @property
+    def id(self) -> str:
+        return f"{self.address}.{self.setting}"
+
+    @property
+    def said(self) -> str:
+        return f"{self.setting} = {self.value}" if self.value else self.setting
 
 
 def _kept(address: str, part: Bucket | Trail) -> list[Duty]:
@@ -338,10 +380,12 @@ class IntentSpec(Frozen):
     left_out: tuple[str, ...] = Field(default=(), max_length=8)
     named_buckets: tuple[str, ...] = Field(default=(), max_length=16)
     declared: tuple[str, ...] = ()
+    extras: tuple[Extra, ...] = Field(default=(), max_length=12)
+    settings: tuple[AskedSetting, ...] = Field(default=(), max_length=24)
 
     @model_validator(mode="after")
     def names_are_unique(self) -> Self:
-        if not self.resources and not self.declared:
+        if not self.resources and not self.declared and not self.extras:
             raise ValueError("a stack needs at least one resource")
         if len({item.name for item in self.resources}) != len(self.resources):
             raise ValueError("two resources share a name")
@@ -356,6 +400,10 @@ class IntentSpec(Frozen):
             if isinstance(item, Server) and not set(item.stores_in) <= {part.name for part in self.storage}:
                 raise ValueError("a server can store files only in a bucket of this stack")
         return self
+
+    @property
+    def read_from_plan(self) -> bool:
+        return not self.resources
 
     @property
     def servers(self) -> tuple[str, ...]:
@@ -414,7 +462,7 @@ class IntentSpec(Frozen):
                 return [self._reached(part, FOLDER_PORT), *self._own_key(part)]
             case Server():
                 files = [StoresFiles(buckets=part.stores_in)] if part.stores_in else []
-                return [ServesWeb() if part.open_to_internet else StaysInside(), *files]
+                return [ServesWeb(port=part.port) if part.open_to_internet else StaysInside(), *files]
             case Network():
                 return self._network_jobs(part)
             case Key(alias=alias, used_by=accounts):

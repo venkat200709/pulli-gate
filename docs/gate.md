@@ -57,7 +57,7 @@ Leave out the `paths` filter. A required check that never starts blocks every me
 
 ## What it checks
 
-Every folder with Terraform is a stack. A folder that Pulli cannot check, such as one that uses modules, blocks as well, so nothing passes unseen. Name it under `ignore` to leave it out. The gate checks each stack in which a file changed, whole, not only the changed lines. At most 20 stacks in one pull request. After a merge it checks every stack on `main`, so that GitHub can tell a new finding from an old one.
+Every folder with Terraform is a stack. A module in the same repository is checked as part of every stack that uses it, with the values that the stack gives it, and a finding names the file inside the module. A change in a module checks those stacks again. A folder that Pulli cannot check, such as one that loads a module from a registry, blocks, so nothing passes unseen. Name it under `ignore` to leave it out. The gate checks each stack in which a file changed, whole, not only the changed lines. At most 20 stacks in one pull request. After a merge it checks every stack on `main`, so that GitHub can tell a new finding from an old one.
 
 | Result | Meaning |
 |---|---|
@@ -66,9 +66,11 @@ Every folder with Terraform is a stack. A folder that Pulli cannot check, such a
 | Nothing to check | No Terraform changed |
 | Not checked | The rules file is wrong, or Pulli itself failed. This also blocks |
 
-Pulli says no to what it cannot judge: modules, `.tf.json` files, files with values for variables, and anything the screen refuses. The checks know the 32 controls that Pulli knows. The list is on the page Controls.
+Terraform reads `terraform.tfvars` and files that end in `.auto.tfvars` by itself, and so does Pulli. Other files with values are not read, because only the command that deploys knows which one counts.
 
-To close a line, change the code, or let `pulli fix <folder>` do it. Then read what changed, and push it. `pulli fix` is part of the full Pulli (`docs/command-line.md`), which is not public yet.
+Pulli says no to what it cannot judge: modules from a registry or another repository, `.tf.json` files, a variable without a value, and anything the screen refuses. The checks know the 32 controls that Pulli knows. The list is on the page Controls.
+
+To close a line, change the code, or let `pulli fix <folder>` do it. Then read what changed, and push it. `pulli fix` does not repair a stack with modules or files with values yet, because one block can serve several stacks. `pulli fix` is part of the [full Pulli](https://github.com/venkat200709/pulli/blob/main/docs/command-line.md).
 
 ## Rules of your own
 

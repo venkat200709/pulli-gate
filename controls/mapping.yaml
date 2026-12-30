@@ -176,6 +176,7 @@ controls:
     applies_to: [aws_instance]
     checks:
       - {tool: checkov, id: CKV2_AWS_41, line: iam_instance_profile}
+      - {tool: opa, id: pulli.ec2_profile_role, line: iam_instance_profile}
     proposed_by: Claude
     reviewed_by:
 
@@ -410,7 +411,7 @@ controls:
     summary: The trail records every write to an object in every bucket.
     when_open: Nobody can see who changed or deleted a stored file.
     numbers: {cis-aws-7.1.0: "4.8", cis-aws-5.0.0: "3.8"}
-    seen_in: {prowler: [cloudtrail_s3_dataevents_write_enabled]}
+    seen_in: {security_hub: [S3.22], prowler: [cloudtrail_s3_dataevents_write_enabled]}
     applies_to: [aws_cloudtrail]
     checks:
       - {tool: opa, id: pulli.cloudtrail_object_writes, line: event_selector}
@@ -422,7 +423,7 @@ controls:
     summary: The trail records every read of an object in every bucket.
     when_open: Nobody can see who read a stored file.
     numbers: {cis-aws-7.1.0: "4.9", cis-aws-5.0.0: "3.9"}
-    seen_in: {prowler: [cloudtrail_s3_dataevents_read_enabled]}
+    seen_in: {security_hub: [S3.23], prowler: [cloudtrail_s3_dataevents_read_enabled]}
     applies_to: [aws_cloudtrail]
     checks:
       - {tool: opa, id: pulli.cloudtrail_object_reads, line: event_selector}
@@ -550,6 +551,11 @@ not_visible:
     why: It is turned on once per account and region, outside any one stack.
     numbers: {cis-aws-7.1.0: "4.3", cis-aws-5.0.0: "3.3"}
     applies_to: []
+  - slug: ebs-encrypt-by-default
+    title: Encrypt every new disk by default
+    why: The setting belongs to the account and one region. Pulli looks at the disks of this stack.
+    numbers: {cis-aws-7.1.0: "6.1.1", cis-aws-5.0.0: "5.1.1"}
+    applies_to: [aws_instance, aws_ebs_volume]
   - slug: security-hub
     title: Turn on Security Hub
     why: It is turned on once per account and region, outside any one stack.

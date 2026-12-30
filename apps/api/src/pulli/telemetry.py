@@ -2,14 +2,18 @@ import hashlib
 import json
 import logging
 import os
+import socket
 import sys
 from collections.abc import Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import UTC, datetime
 
-from opentelemetry import context, trace
+from opentelemetry import context, metrics, trace
+from opentelemetry.exporter.otlp.proto.http.metric_exporter import OTLPMetricExporter
 from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+from opentelemetry.sdk.metrics import MeterProvider
+from opentelemetry.sdk.metrics.export import PeriodicExportingMetricReader
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor
@@ -19,6 +23,7 @@ from opentelemetry.trace import NonRecordingSpan, Span, SpanContext, Status, Sta
 current_run: ContextVar[str | None] = ContextVar("current_run", default=None)
 _first_span: ContextVar[SpanContext | None] = ContextVar("first_span", default=None)
 tracer = trace.get_tracer("pulli")
+METRICS_EVERY_MS = 15_000
 
 
 def root_of(run: str) -> SpanContext:
@@ -88,13 +93,21 @@ class JsonLines(logging.Formatter):
         return json.dumps(line, default=str)
 
 
+def _sends(kind: str) -> bool:
+    return any(os.environ.get(name) for name in ("OTEL_EXPORTER_OTLP_ENDPOINT", f"OTEL_EXPORTER_OTLP_{kind}_ENDPOINT"))
+
+
 def start(service: str) -> None:
     handler = logging.StreamHandler(sys.stdout)
     handler.setFormatter(JsonLines())
     logging.basicConfig(level=logging.INFO, handlers=[handler], force=True)
     for name in ("httpx", "alembic", "procrastinate", "chromadb"):
         logging.getLogger(name).setLevel(logging.WARNING)
-    provider = TracerProvider(resource=Resource.create({"service.name": service}), id_generator=RunIds())
-    if os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT"):
+    about = Resource.create({"service.name": service, "service.instance.id": socket.gethostname()})
+    provider = TracerProvider(resource=about, id_generator=RunIds())
+    if _sends("TRACES"):
         provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter()))
     trace.set_tracer_provider(provider)
+    if _sends("METRICS"):
+        reader = PeriodicExportingMetricReader(OTLPMetricExporter(), export_interval_millis=METRICS_EVERY_MS)
+        metrics.set_meter_provider(MeterProvider([reader], about))

@@ -6,8 +6,9 @@ from pydantic import Field, TypeAdapter
 from pulli.dots import Advice, Dot, DotResult
 from pulli.intake import Given
 from pulli.intent import Baseline, IntentSpec, Outside, Question
+from pulli.recipe import Recipe
 from pulli.repair_rule import Judged, Problem, Reason
-from pulli.shapes import Frozen, types_of
+from pulli.shapes import Frozen, Options, types_of
 
 Stage = Literal["understand", "retrieve", "generate", "screen", "validate", "check", "repair", "prove"]
 Outcome = Literal["closed", "open", "invalid"]
@@ -17,7 +18,7 @@ class ModelUse(Frozen):
     model: str
     digest: str | None
     prompt: str
-    options: dict[str, int | float]
+    options: Options
     prompt_tokens: int
     output_tokens: int
     seconds: float
@@ -84,6 +85,7 @@ class ControlsFound(Frozen):
     library: str
     dots: tuple[Dot, ...]
     baseline: Baseline | None = None
+    recipe: Recipe | None = None
 
 
 class DotsJoined(Frozen):
@@ -96,6 +98,7 @@ class DotsJoined(Frozen):
 class CodeStarted(Frozen):
     type: Literal["code.started"] = "code.started"
     round: int
+    adds: tuple[str, ...] = ()
 
 
 class CodeDelta(Frozen):
@@ -142,6 +145,7 @@ class CodeChecked(Frozen):
     findings: str
     keys_from_outside: tuple[str, ...] = ()
     buckets_from_outside: tuple[str, ...] = ()
+    scripts_unread: tuple[str, ...] = ()
 
 
 class RoundSettled(Frozen):
@@ -149,6 +153,12 @@ class RoundSettled(Frozen):
     round: int
     accepted: bool
     reasons: tuple[Reason, ...]
+    given_up: tuple[str, ...] = ()
+
+
+class NotAdded(Frozen):
+    what: str
+    why: str
 
 
 class ProofBuilt(Frozen):
@@ -157,6 +167,8 @@ class ProofBuilt(Frozen):
     round: int
     bundle: str
     report: str
+    left_out: tuple[NotAdded, ...] | None = None
+    made_up: tuple[str, ...] | None = None
 
 
 class RunFinished(Frozen):

@@ -15,6 +15,7 @@ class Block:
     start: int
     line: int
     closed: bool
+    prefix: str = ""
 
     @property
     def end(self) -> int:
@@ -25,10 +26,12 @@ class Block:
         return self.line + self.text.count("\n")
 
     @property
+    def local(self) -> str:
+        return ".".join(self.labels if self.kind == "resource" else (self.kind, *self.labels))
+
+    @property
     def address(self) -> str:
-        if self.kind == "resource":
-            return ".".join(self.labels)
-        return ".".join((self.kind, *self.labels))
+        return self.prefix + self.local
 
 
 def _after_string(text: str, at: int, deep: int) -> int:

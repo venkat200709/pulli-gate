@@ -4,7 +4,8 @@ from typing import Any, Literal
 from pulli import hcl
 from pulli.intent import IntentSpec
 from pulli.library import Check, Control, Library
-from pulli.plan import Plan, attached, managed, without_index
+from pulli.modules import scoped
+from pulli.plan import Plan, attached, kind_of, managed, without_index
 from pulli.shapes import Frozen
 
 Finding = dict[str, Any]
@@ -50,7 +51,7 @@ def dots_for(library: Library, benchmark: str, address: str) -> list[Dot]:
             number=control.numbers[benchmark],
             resource=address,
         )
-        for control in library.for_type(address.split(".")[0], benchmark)
+        for control in library.for_type(kind_of(address), benchmark)
     ]
 
 
@@ -79,8 +80,13 @@ def _line(
         homes = [item["address"] for item in attached(plan, check.written_in, address)]
         homes += [
             name
-            for name in code
-            if name.startswith("data.") and any(hcl.mentions(code[home], name) for home in homes if home in code)
+            for name, block in code.items()
+            if block.kind == "data"
+            and any(
+                hcl.mentions(code[home], block.local) and code[home].prefix == block.prefix
+                for home in homes
+                if home in code
+            )
         ]
     for home in homes:
         block = code.get(without_index(home))
@@ -127,13 +133,13 @@ def judge_dot(
 def judge(
     library: Library, dots: Iterable[Dot], plan: Plan, findings: Sequence[Finding], code: str
 ) -> tuple[DotResult, ...]:
-    blocks = {block.address: block for block in hcl.blocks(code)}
+    blocks = {block.address: block for block in scoped(code)}
     return tuple(judge_dot(library.controls[dot.control], dot, plan, findings, blocks) for dot in dots)
 
 
 def advice(library: Library, benchmark: str, findings: Sequence[Finding], code: str) -> tuple[Advice, ...]:
     answered = library.answered(benchmark)
-    lines = {block.address: block.line for block in hcl.blocks(code)}
+    lines = {block.address: block.line for block in scoped(code)}
     return tuple(
         Advice(
             tool=item["tool"],

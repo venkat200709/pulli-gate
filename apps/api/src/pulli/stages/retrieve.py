@@ -1,4 +1,5 @@
 import math
+import os
 import re
 from collections import Counter
 from collections.abc import Iterable
@@ -11,8 +12,11 @@ from pulli.intent import IntentSpec
 from pulli.library import Control, Library
 from pulli.shapes import Frozen
 
+MADE_WITH = f"all-MiniLM-L6-v2 in Chroma {chromadb.__version__}"
 LIMIT = 8
 FUSION = 60
+
+os.environ["ORT_DISABLE_TELEMETRY"] = "1"
 
 
 class Match(Frozen):

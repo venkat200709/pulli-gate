@@ -40,6 +40,24 @@ limited(statement) if {
 	}
 }
 
+limited(statement) if {
+	some key, value in statement.Condition.IpAddress
+	lower(key) == "aws:sourceip"
+	every range in stack.many(value) {
+		some_addresses(range)
+	}
+}
+
+some_addresses(range) if {
+	regex.match(`^[0-9.]+(/[0-9]+)?$`, range)
+	to_number(split(concat("", [range, "/32"]), "/")[1]) >= 8
+}
+
+some_addresses(range) if {
+	regex.match(`^[0-9a-fA-F:]*:[0-9a-fA-F:]*(/[0-9]+)?$`, range)
+	to_number(split(concat("", [range, "/128"]), "/")[1]) >= 32
+}
+
 narrow(value) if not regex.match(`[*?]|\$\{`, value)
 
 narrow(value) if regex.match(`^arn:[^:*]+:[^:*]+:[^:]*:[0-9]{12}:`, value)

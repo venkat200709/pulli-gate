@@ -9,7 +9,12 @@ otherwise := "gets rights directly instead of through a group"
 
 where[user.address] contains item.address if {
 	some user in applies
-	some item in (iam.inline(user) | iam.attachments(user))
+	some item in iam.inline(user)
+}
+
+where[user.address] contains one.where if {
+	some user in applies
+	some one in iam.attached(user)
 }
 
 holds contains user.address if {

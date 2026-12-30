@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from typing import Literal
 
 from pulli.dots import DotResult, Finding
@@ -68,6 +69,17 @@ def _lost(loss: Loss) -> str:
     if loss.job == "exists":
         return f"It deleted {loss.resource}"
     return f"{loss.resource} would no longer {loss.does}"
+
+
+def reasons_not_to_add(
+    item_results: tuple[DotResult, ...], impossible: Sequence[str], added: bool
+) -> tuple[Reason, ...]:
+    if impossible:
+        return tuple(Reason(rule="valid", message=text) for text in impossible)
+    opened = [item.dot.replace("@", " on ") for item in item_results if item.state == "open"]
+    if opened:
+        return tuple(Reason(rule="whole", message=f"It would open {name}") for name in opened)
+    return () if added else (Reason(rule="whole", message="It added nothing that the request asks for"),)
 
 
 def reasons_to_reject(

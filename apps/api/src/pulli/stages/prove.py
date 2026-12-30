@@ -1,17 +1,26 @@
 import hashlib
 import io
 import json
+import re
 import zipfile
 from typing import Any
 
-from pulli.events import CodeWritten, Event, IntentAsked, IntentRead, Outcome, StageFinished
+from pulli import hcl, wishes
+from pulli.events import CodeWritten, Event, IntentAsked, IntentRead, NotAdded, Outcome, StageFinished
 from pulli.intake import split
+from pulli.invented import invented
 from pulli.library import Library, Unchecked
+from pulli.plan import kind_of
 from pulli.seal import Kolam, seal
 from pulli.stages.validate import settings_file
 from pulli.state import RunState
 
 EPOCH = (2026, 1, 1, 0, 0, 0)
+NO_WAY = "Pulli knows no way to build it that keeps every check closed"
+SETTING = r"(?m)^ {2}(\w+)\s*[={]"
+ADDRESS_RANGE = "the address range "
+NO_TRIES_LEFT = "Pulli ran out of tries"
+NOT_CLOSED = "The rest of the stack has to be closed first"
 
 
 def outcome(state: RunState) -> Outcome:
@@ -19,6 +28,64 @@ def outcome(state: RunState) -> Outcome:
     if judged is None:
         return "invalid"
     return "closed" if judged.closed else "open"
+
+
+def _why(state: RunState, wish: wishes.Wish) -> str:
+    tried = [item for item in state.rounds if wish.id in item.adds and item.accepted is False and item.reasons]
+    if tried:
+        return tried[-1].reasons[0].message
+    closed = state.standing.judged is not None and state.standing.judged.closed
+    return NO_TRIES_LEFT if closed else NOT_CLOSED
+
+
+def _there(name: str, state: RunState) -> bool:
+    code = state.standing.code or ""
+    if name.startswith(ADDRESS_RANGE):
+        return name.removeprefix(ADDRESS_RANGE) in code
+    if re.search(rf'"{re.escape(name)}"', code) or f'"{name.lower().replace(" ", "_")}" {{' in code:
+        return True
+    kinds = [set(block.labels[0].split("_")) for block in hcl.blocks(code) if block.kind == "resource"]
+    words = set(name.lower().replace("_", " ").split()) - wishes.FILLERS
+    return len(words) > 1 and any(words <= kind for kind in kinds)
+
+
+def _dropped(state: RunState) -> list[NotAdded]:
+    final = {block.address: set(re.findall(SETTING, block.text)) for block in hcl.blocks(state.standing.code or "")}
+    extras = {item.address for item in (state.intent.extras if state.intent else ())}
+    said = set(re.findall(r"[a-z0-9]+", state.request.lower()))
+    found: dict[str, NotAdded] = {}
+    for item in state.rounds:
+        if not item.adds or item.accepted is not False:
+            continue
+        why = item.reasons[0].message if item.reasons else NO_WAY
+        for block in hcl.blocks(item.code or ""):
+            if block.address not in extras or block.address not in final:
+                continue
+            for name in sorted(set(re.findall(SETTING, block.text)) - final[block.address]):
+                if "_" in name and all({word, word.removesuffix("s")} & said for word in name.split("_")):
+                    what = f"{name} on {block.address}"
+                    found[what] = NotAdded(what=what, why=why)
+    return list(found.values())
+
+
+def left_out(state: RunState) -> tuple[NotAdded, ...]:
+    if state.intent is None:
+        return ()
+    unmet = wishes.unmet(state.intent, state.standing.code or "")
+    named = [NotAdded(what=name, why=NO_WAY) for name in state.intent.left_out if not _there(name, state)]
+    missing = [NotAdded(what=wishes.said(wish), why=_why(state, wish)) for wish in unmet]
+    return (*named, *missing, *_dropped(state))
+
+
+def made_up(state: RunState) -> tuple[str, ...]:
+    return invented(state.request, state.standing.code or "") if state.given is None else ()
+
+
+def without_a_check(state: RunState) -> tuple[str, ...]:
+    seen = {dot.resource.split("[")[0] for dot in state.dots or ()}
+    code = state.standing.code or ""
+    extras = state.intent.extras if state.intent else ()
+    return tuple(item.address for item in extras if item.address not in seen and wishes.met(item, code))
 
 
 def files_of(state: RunState) -> dict[str, str]:
@@ -52,7 +119,7 @@ def report(library: Library, state: RunState, events: list[Event], tools: dict[s
     assert state.intent is not None
     standing = state.standing
     results = {item.dot: item for item in standing.judged.dots} if standing.judged else {}
-    kinds = {item.type for item in state.intent.resources} | {dot.resource.split(".")[0] for dot in state.dots or ()}
+    kinds = {item.type for item in state.intent.resources} | {kind_of(dot.resource) for dot in state.dots or ()}
     return {
         "run": state.id,
         "request": state.request,
@@ -75,14 +142,19 @@ def report(library: Library, state: RunState, events: list[Event], tools: dict[s
         "about_the_account": len([item for item in library.not_visible if _concerns(item, set(), state.benchmark)]),
         "keys_from_outside": list(standing.keys_from_outside),
         "buckets_from_outside": list(standing.buckets_from_outside),
+        "scripts_unread": list(standing.scripts_unread),
         "submitted": {"files": list(state.given.files), "masked_lines": list(state.given.masked)}
         if state.given
         else None,
+        "left_out": [item.model_dump() for item in left_out(state)],
+        "without_a_check": list(without_a_check(state)),
+        "made_up": list(made_up(state)),
         "missing": [loss.message for loss in standing.judged.losses] if standing.judged else [],
         "rounds": [
             {
                 "round": item.number,
                 "accepted": item.accepted,
+                "adds": list(item.adds),
                 "reasons": [reason.message for reason in item.reasons],
                 "problems": [problem.model_dump() for problem in item.problems],
                 "open": len(item.judged.open_dots) if item.judged else None,
@@ -93,6 +165,7 @@ def report(library: Library, state: RunState, events: list[Event], tools: dict[s
         "files": {name: hashlib.sha256(text.encode()).hexdigest() for name, text in files_of(state).items()},
         "tools": tools,
         "library": library.version,
+        "recipe": state.recipe.model_dump() if state.recipe else None,
         "model_calls": _uses(events),
         "stage_seconds": [
             item.payload.model_dump(exclude={"type"}) for item in events if isinstance(item.payload, StageFinished)
@@ -114,7 +187,7 @@ def bundle(
 ) -> bytes:
     judged = state.standing.judged
     opened = set(judged.open_dots) if judged else {dot.id for dot in state.dots or ()}
-    files: dict[str, bytes] = {name: text.encode() for name, text in files_of(state).items()}
+    files: dict[str, bytes] = {name.replace("../", "parent/"): text.encode() for name, text in files_of(state).items()}
     files["report.json"] = json.dumps(told, indent=2).encode()
     if state.dots:
         states = ["open" if dot.id in opened else "holds" for dot in state.dots]

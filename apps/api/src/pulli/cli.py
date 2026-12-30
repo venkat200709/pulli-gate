@@ -91,6 +91,15 @@ def _put(given: argparse.Namespace, body: bytes) -> None:
         sys.stdout.buffer.flush()
 
 
+def _refuse_locked(folder: Path) -> None:
+    from pulli.actions import Stopped
+    from pulli.folder import writable
+
+    if not writable(folder):
+        advice = 'Give yourself the right to. With docker compose on Linux, add --user "$(id -u)" before cli.'
+        raise Stopped(f"Pulli may not write to {folder.absolute()}", advice)
+
+
 async def _act(given: argparse.Namespace) -> int:
     from pulli import actions
     from pulli.assembly import tools
@@ -104,11 +113,14 @@ async def _act(given: argparse.Namespace) -> int:
     if given.command == "gen":
         if given.to.exists() and any(given.to.glob("*.tf")):
             raise actions.Stopped(f"There is Terraform in {given.to} already", "Name an empty folder.")
+        _refuse_locked(given.to)
         given_tools = tools(settings)
         result = await actions.gen(given_tools, given.request, given.benchmark, given.answer, _progress)
         folder = given.to
     else:
         folder, files = given.folder, terraform_in(given.folder)
+        if given.command == "fix" and not given.show:
+            _refuse_locked(folder)
         given_tools = checking_tools(settings) if given.command == "check" else tools(settings)
         action = actions.check if given.command == "check" else actions.fix
         result = await action(given_tools, files, given.benchmark, _progress)

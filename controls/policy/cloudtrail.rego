@@ -4,6 +4,11 @@ import data.pulli.stack
 
 trails := stack.of("aws_cloudtrail")
 
+everywhere(trail) if {
+	trail.values.is_multi_region_trail == true
+	object.get(trail.values, "enable_logging", true) == true
+}
+
 basic(trail) := stack.parts(trail, "event_selector")
 
 advanced(trail) := [fields |

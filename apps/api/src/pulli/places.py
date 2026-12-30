@@ -1,14 +1,20 @@
+import posixpath
 import re
 from collections.abc import Sequence
 
 from pulli import hcl
 from pulli.intake import File
+from pulli.modules import folder_of, folders, scoped
 from pulli.shapes import Frozen
 
 
 class Place(Frozen):
     file: str
     line: int
+
+
+def within(folder: str, file: str) -> str:
+    return posixpath.normpath(posixpath.join(folder, file))
 
 
 def plain_lines(text: str) -> str:
@@ -22,22 +28,30 @@ def squeezed(text: str) -> str:
 class Places:
     def __init__(self, files: Sequence[File], code: str) -> None:
         self._texts = {file.name: plain_lines(file.text) for file in files}
-        self._homes = {block.address: (name, block) for name, text in self._texts.items() for block in hcl.blocks(text)}
-        self._blocks = hcl.blocks(code)
+        self._homes = {
+            (folder_of(name), block.address): (name, block)
+            for name, text in self._texts.items()
+            if not name.endswith(".tfvars")
+            for block in hcl.blocks(text)
+        }
+        self._blocks = [(folder, block) for folder, blocks in folders(code).items() for block in blocks]
+        starts = {block.start: folder for folder, block in self._blocks}
+        self._called = {block.address: (starts[block.start], block.local) for block in scoped(code)}
         self._lines = code.split("\n")
 
     def of(self, line: int | None) -> Place | None:
         if line is None or not 0 < line <= len(self._lines):
             return None
-        block = next((item for item in self._blocks if item.line <= line <= item.last_line), None)
+        inside = [(folder, item) for folder, item in self._blocks if item.line <= line <= item.last_line]
         said = squeezed(self._lines[line - 1])
-        if block is None or block.address not in self._homes:
+        key = (inside[0][0], inside[0][1].address) if inside else None
+        if key not in self._homes:
             return self._anywhere(said)
-        name, home = self._homes[block.address]
+        block, (name, home) = inside[0][1], self._homes[key]
         return Place(file=name, line=home.line + _nearest(home.text.split("\n"), said, line - block.line))
 
     def block(self, address: str) -> Place | None:
-        found = self._homes.get(address)
+        found = self._homes.get(self._called.get(address, (".", address)))
         return Place(file=found[0], line=found[1].line) if found else None
 
     def _anywhere(self, said: str) -> Place | None:

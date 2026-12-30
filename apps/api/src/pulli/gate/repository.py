@@ -3,8 +3,9 @@ import posixpath
 from pathlib import Path
 
 from pulli.actions import Stopped
-from pulli.folder import as_text, loaded, not_a_file, refuse_unread
+from pulli.folder import as_text, homes_missing, loaded, loaded_in_a_module, no_module, not_a_file, refuse_unread
 from pulli.intake import MAX_BYTES, MAX_FILES, File, NotReadable
+from pulli.modules import NotInside, called
 from pulli.shapes import Frozen
 
 FILES = {"100644", "100755"}
@@ -30,7 +31,7 @@ class Repository:
     def __init__(self, home: Path) -> None:
         self.home = home
 
-    async def _git(self, *args: str) -> bytes:
+    async def _git(self, *args: str, ok: tuple[int, ...] = (0,)) -> bytes:
         pipe = asyncio.subprocess.PIPE
         try:
             process = await asyncio.create_subprocess_exec("git", "-C", str(self.home), *args, stdout=pipe, stderr=pipe)
@@ -38,7 +39,7 @@ class Repository:
             raise Stopped("Git is not installed", "Install Git and try again.") from error
         async with asyncio.timeout(SECONDS):
             said, trouble = await process.communicate()
-        if process.returncode:
+        if process.returncode not in ok:
             raise Stopped(f"Git refused {args[0]}: {trouble.decode(errors='replace').strip()[-200:]}", "")
         return said
 
@@ -72,11 +73,49 @@ class Repository:
             )
         return as_text(entry.name, await self._git("cat-file", "blob", entry.digest))
 
-    async def files(self, entries: list[Entry]) -> list[File]:
+    async def _files(self, entries: list[Entry], home: str = "") -> list[File]:
         refuse_unread(entry.name for entry in entries)
         if len(entries) > MAX_FILES:
             raise NotReadable(f"Pulli checks at most {MAX_FILES} files in one folder", "Split it into smaller stacks.")
-        return [File(name=entry.name, text=await self.read(entry)) for entry in sorted(entries, key=lambda it: it.name)]
+        found = sorted(entries, key=lambda entry: entry.name)
+        return [File(name=posixpath.join(home, entry.name), text=await self.read(entry)) for entry in found]
+
+    async def files(self, tree: dict[str, list[Entry]], folder: str) -> list[File]:
+        files = await self._files(tree[folder])
+        while left := homes_missing(files):
+            for home in left:
+                place = posixpath.normpath(posixpath.join(folder, home))
+                entries = [entry for entry in tree.get(place, ()) if loaded_in_a_module(entry.name)]
+                if not entries:
+                    raise no_module(home)
+                files += await self._files(entries, home)
+        return files
+
+    async def calls(self, commit: str, tree: dict[str, list[Entry]]) -> dict[str, set[str]]:
+        said = await self._git("grep", "-z", "-l", "-I", "-E", "module", commit, "--", "*.tf", ok=(0, 1))
+        named = {path.removeprefix(f"{commit}:") for path in said.decode(errors="replace").split("\0")}
+        found: dict[str, set[str]] = {}
+        for folder, entries in tree.items():
+            for entry in entries:
+                if entry.path in named and entry.mode in FILES and entry.size <= MAX_BYTES:
+                    found.setdefault(folder, set()).update(_called(await self.read(entry), folder))
+        return found
+
+
+def _called(text: str, folder: str) -> set[str]:
+    try:
+        return {posixpath.normpath(posixpath.join(folder, home)) for home in called(text, ".").values()}
+    except NotInside:
+        return set()
+
+
+def reached(calls: dict[str, set[str]], folder: str) -> set[str]:
+    found, left = set[str](), list(calls.get(folder, ()))
+    while left:
+        if (home := left.pop()) not in found:
+            found.add(home)
+            left += calls.get(home, ())
+    return found
 
 
 def stacks_in(tree: dict[str, Entry]) -> dict[str, list[Entry]]:

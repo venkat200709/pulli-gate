@@ -5,9 +5,9 @@ import data.pulli.stack
 holders := stack.of_any({"aws_iam_role", "aws_iam_group", "aws_iam_user"})
 
 names := {
-	"aws_iam_role": {"one": "role", "many": "roles", "inline": "aws_iam_role_policy", "attached": "aws_iam_role_policy_attachment"},
-	"aws_iam_group": {"one": "group", "many": "groups", "inline": "aws_iam_group_policy", "attached": "aws_iam_group_policy_attachment"},
-	"aws_iam_user": {"one": "user", "many": "users", "inline": "aws_iam_user_policy", "attached": "aws_iam_user_policy_attachment"},
+	"aws_iam_role": {"one": "role", "many": "roles", "inline": "aws_iam_role_policy", "attached": "aws_iam_role_policy_attachment", "exclusive": "aws_iam_role_policy_attachments_exclusive"},
+	"aws_iam_group": {"one": "group", "many": "groups", "inline": "aws_iam_group_policy", "attached": "aws_iam_group_policy_attachment", "exclusive": "aws_iam_group_policy_attachments_exclusive"},
+	"aws_iam_user": {"one": "user", "many": "users", "inline": "aws_iam_user_policy", "attached": "aws_iam_user_policy_attachment", "exclusive": "aws_iam_user_policy_attachments_exclusive"},
 }
 
 inline(holder) := stack.beside(names[holder.type].inline, names[holder.type].one, holder)
@@ -15,7 +15,7 @@ inline(holder) := stack.beside(names[holder.type].inline, names[holder.type].one
 attachments(holder) := stack.beside(names[holder.type].attached, names[holder.type].one, holder) | stack.beside("aws_iam_policy_attachment", names[holder.type].many, holder)
 
 attached(holder) := ({{"where": item.address, "arn": object.get(item.values, "policy_arn", "")} | some item in attachments(holder)} | {{"where": item.address, "arn": arn} |
-	some item in stack.beside("aws_iam_role_policy_attachments_exclusive", "role_name", holder)
+	some item in stack.beside(names[holder.type].exclusive, sprintf("%s_name", [names[holder.type].one]), holder)
 	some arn in stack.parts(item, "policy_arns")
 }) | {{"where": holder.address, "arn": arn} | some arn in stack.parts(holder, "managed_policy_arns")}
 

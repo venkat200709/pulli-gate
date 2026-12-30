@@ -2,10 +2,12 @@ from collections.abc import Iterator
 from ipaddress import ip_network
 from typing import Any
 
+from pulli.intent import Port
 from pulli.plan import Plan, attached, linked, managed, values_of
 from pulli.shapes import Frozen
 
-WEB = 443
+WEB = Port(number=443)
+NUMBER_OF = {"tcp": "6", "udp": "17"}
 WAYS_OUT = {"aws_internet_gateway", "aws_nat_gateway", "aws_egress_only_internet_gateway"}
 
 
@@ -16,8 +18,9 @@ class Opening(Frozen):
     ranges: tuple[str, ...]
     groups: tuple[str, ...]
 
-    def covers(self, port: int) -> bool:
-        return self.protocol in {"-1", "all"} or (self.protocol in {"tcp", "6"} and self.first <= port <= self.last)
+    def covers(self, port: int, protocol: str = "tcp") -> bool:
+        spoken = {protocol, NUMBER_OF[protocol]}
+        return self.protocol in {"-1", "all"} or (self.protocol in spoken and self.first <= port <= self.last)
 
     @property
     def ports(self) -> str:
@@ -178,8 +181,9 @@ def stores_files_from(plan: Plan, network: str, address: str) -> bool:
     return bool(tables) and any(tables <= set(item.get("route_table_ids") or []) for item in doors)
 
 
-def serves_web(plan: Plan, address: str) -> bool:
-    opened = any(item.public and item.covers(WEB) for item in doors_of(plan, address))
+def serves_web(plan: Plan, address: str, port: Port | None = None) -> bool:
+    asked = port or WEB
+    opened = any(item.public and item.covers(asked.number, asked.protocol) for item in doors_of(plan, address))
     return opened and _has_address(plan, address) and _online(plan, address)
 
 
