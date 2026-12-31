@@ -306,6 +306,7 @@ class Key(Part):
 class Role(Part):
     type: Literal["aws_iam_role"] = "aws_iam_role"
     used_by: tuple[Account, ...] = ()
+    service: str | None = Field(default=None, pattern=r"^[a-z0-9.-]{1,60}\.amazonaws\.com$")
     reads_everything: bool = False
 
 

@@ -9,7 +9,7 @@ from typing import Any, TypedDict
 from langgraph.graph import END, START, StateGraph
 
 from pulli import events as ev
-from pulli import measures
+from pulli import hcl, measures
 from pulli.dots import fixed, newcomers
 from pulli.intake import MAX_CHECKS, read
 from pulli.intent import Outside
@@ -29,7 +29,7 @@ from pulli.seal import Kolam
 from pulli.stages.check import check
 from pulli.stages.prove import bundle, left_out, made_up, outcome, report
 from pulli.stages.retrieve import Index, retrieve
-from pulli.stages.validate import tidy, validate
+from pulli.stages.validate import Validated, tidy, validate
 from pulli.state import RunState, Step, adding, apply, fold, next_step
 from pulli.telemetry import span
 from pulli.wishes import unmet
@@ -165,9 +165,28 @@ class Pipeline:
         item, intent = self.state.last, self.state.intent
         assert item.code is not None and intent is not None
         async with self._stage("validate", item.number):
-            result = await validate(self.tools.sandbox, intent.region, tidy(item.code), self._tool)
+            result = await self._validated(tidy(item.code), intent.region)
             plan = await self.journal.keep(_packed(result.plan)) if result.plan else None
-            await self._add(ev.CodeValidated(round=item.number, code=result.code, plan=plan, problems=result.problems))
+            await self._add(
+                ev.CodeValidated(
+                    round=item.number,
+                    code=result.code,
+                    plan=plan,
+                    problems=result.problems,
+                    corrected=result.corrected,
+                )
+            )
+
+    async def _validated(self, code: str, region: str) -> Validated:
+        async def attempt(code: str) -> Validated:
+            return await validate(self.tools.sandbox, region, code, self._tool)
+
+        if self.state.given is not None:
+            return await attempt(code)
+        from pulli.stages.allowed import corrected
+
+        tested = {block.address for block in hcl.blocks(self.state.standing.code or "")} if self.state.last.adds else ()
+        return await corrected(self.tools.library.provider, code, tested, self.state.request, region, attempt)
 
     async def _plan(self, digest: str | None) -> Plan:
         assert digest is not None

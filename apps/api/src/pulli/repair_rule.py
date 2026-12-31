@@ -15,6 +15,12 @@ class Problem(Frozen):
     block: str | None = None
 
 
+class Corrected(Frozen):
+    address: str
+    setting: str
+    kept: bool
+
+
 class Judged(Frozen):
     dots: tuple[DotResult, ...]
     held: tuple[str, ...]

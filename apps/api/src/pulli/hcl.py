@@ -1,8 +1,9 @@
+import json
 import re
 from dataclasses import dataclass
 
 HEREDOC = re.compile(r"<<-?\s*\"?([A-Za-z_][A-Za-z0-9_]*)\"?[^\n]*\n")
-OPENING = re.compile(r"[ \t]*([a-z_]+)((?:[ \t]+(?:\"[^\"\n]*\"|[A-Za-z_][\w-]*))*)[ \t]*\{")
+OPENING = re.compile(r"[ \t]*([a-z_][a-z0-9_]*)((?:[ \t]+(?:\"[^\"\n]*\"|[A-Za-z_][\w-]*))*)[ \t]*\{")
 SETTING = re.compile(r"[ \t]*([A-Za-z_][\w-]*)[ \t]*=(?!=)[ \t]*")
 MOST_NESTED = 40
 
@@ -167,6 +168,10 @@ def with_setting(text: str, name: str, value: str) -> str:
         return text[:start] + value + text[end:]
     body = text.rstrip().removesuffix("}").rstrip()
     return f"{body}\n  {name} = {value}\n}}"
+
+
+def quoted(value: str) -> str:
+    return json.dumps(value, ensure_ascii=False).replace("${", "$${").replace("%{", "%%{")
 
 
 def mentions(block: Block, address: str) -> bool:

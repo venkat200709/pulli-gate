@@ -7,7 +7,7 @@ from pulli.dots import Advice, Dot, DotResult
 from pulli.intake import Given
 from pulli.intent import Baseline, IntentSpec, Outside, Question
 from pulli.recipe import Recipe
-from pulli.repair_rule import Judged, Problem, Reason
+from pulli.repair_rule import Corrected, Judged, Problem, Reason
 from pulli.shapes import Frozen, Options, types_of
 
 Stage = Literal["understand", "retrieve", "generate", "screen", "validate", "check", "repair", "prove"]
@@ -133,6 +133,7 @@ class CodeValidated(Frozen):
     code: str
     plan: str | None
     problems: tuple[Problem, ...]
+    corrected: tuple[Corrected, ...] = ()
 
 
 class CodeChecked(Frozen):
