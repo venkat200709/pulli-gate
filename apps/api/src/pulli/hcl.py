@@ -23,6 +23,10 @@ class Block:
         return self.start + len(self.text)
 
     @property
+    def type(self) -> str:
+        return self.labels[0] if self.labels else ""
+
+    @property
     def last_line(self) -> int:
         return self.line + self.text.count("\n")
 
