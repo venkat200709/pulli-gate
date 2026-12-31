@@ -79,11 +79,23 @@
   #listed(found.checks.sorted(key: item => ("open", "excepted", "holds").position(state => state == item.state)))
 ]
 #if given.rounds.len() > 0 [
-  == The repairs
+  == After the first draft
   #for item in given.rounds [- #item]
+]
+#if report.at("left_out", default: ()).len() > 0 [
+  == Left out
+  #for item in report.left_out [- #item.what. #item.why.]
 ]
 
 == What this does not prove
+#if report.at("without_a_check", default: ()).len() > 0 [
+  No check looks at these parts, which the request asked for:
+  #for item in report.without_a_check [- #item]
+]
+#if report.at("made_up", default: ()).len() > 0 [
+  The request did not give these values, so they are made up. Replace them before you apply:
+  #for item in report.made_up [- #item]
+]
 #if report.not_visible_from_code.len() > 0 [
   Code cannot show these:
   #for item in report.not_visible_from_code [- #item.title (CIS #item.number). #item.why]

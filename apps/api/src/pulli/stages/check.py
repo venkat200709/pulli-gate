@@ -4,9 +4,11 @@ from pulli.dots import Advice, Dot, DotResult, Finding, advice, judge, newcomers
 from pulli.intent import Baseline, IntentSpec
 from pulli.jobs import buckets_from_outside, keys_from_outside, losses
 from pulli.library import Library
+from pulli.modules import apart, scoped
 from pulli.plan import Plan
 from pulli.repair_rule import Judged, judged, key
 from pulli.sandbox import OnStep, Sandbox, ToolFault
+from pulli.screen import start_up_script
 from pulli.shapes import Frozen
 
 
@@ -19,6 +21,7 @@ class Checked(Frozen):
     tools: dict[str, str]
     keys_from_outside: tuple[str, ...]
     buckets_from_outside: tuple[str, ...]
+    scripts_unread: tuple[str, ...]
 
 
 def merged(on_plan: Iterable[Finding], on_source: Iterable[Finding]) -> list[Finding]:
@@ -52,6 +55,7 @@ def assess(
         tools=tools,
         keys_from_outside=keys_from_outside(plan),
         buckets_from_outside=buckets_from_outside(plan),
+        scripts_unread=tuple(block.address for block in scoped(code) if start_up_script(block)),
     )
 
 
@@ -66,7 +70,7 @@ async def check(
     on_step: OnStep,
     baseline: Baseline | None = None,
 ) -> Checked:
-    given = {"files": {"main.tf": code}, "policies": library.policies, "plan": plan}
+    given = {"files": apart(code), "policies": library.policies, "plan": plan}
     result = await sandbox.run("judge", given, on_step)
     if not result["ok"]:
         raise ToolFault(f"Pulli could not run its checks, at {result['failed_stage']}: {result['error'][-300:]}")

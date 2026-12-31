@@ -8,10 +8,11 @@ RUN --mount=type=secret,id=ca,target=/run/ca.crt \
 
 FROM python:3.13-slim@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
 COPY requirements.txt /tmp/requirements.txt
-RUN --mount=type=secret,id=ca,target=/run/ca.crt \
+RUN --mount=type=secret,id=ca,target=/run/ca.crt --mount=type=cache,target=/root/.cache/pip \
     if [ -s /run/ca.crt ]; then export PIP_CERT=/run/ca.crt; fi; \
-    pip install --no-cache-dir --require-hashes --only-binary :all: -r /tmp/requirements.txt \
-    && useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin sandbox \
+    n=0; until pip install --timeout 60 --require-hashes --only-binary :all: -r /tmp/requirements.txt; \
+    do n=$((n + 1)); [ $n -lt 5 ] || exit 1; sleep 5; done; \
+    useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin sandbox \
     && install -d -o 10001 -g 10001 /state
 COPY --from=fetch /out/bin/terraform /usr/local/bin/terraform
 COPY --from=fetch /out/providers /opt/terraform/providers

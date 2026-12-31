@@ -12,9 +12,10 @@ from pulli.mend import NotMended, mended
 from pulli.names import new_id
 from pulli.pipeline import Tools
 from pulli.shapes import Frozen
-from pulli.stages.prove import files_of
+from pulli.stages.prove import files_of, made_up, without_a_check
 from pulli.state import RunState
 from pulli.verdict import Verdict, verdict
+from pulli.wishes import unmet
 
 EXAMPLES = re.compile(r"203\.0\.113\.0/24|2001:db8::/32", re.IGNORECASE)
 
@@ -33,6 +34,8 @@ class Result(Frozen):
     rounds: tuple[str, ...] = ()
     assumed: tuple[str, ...] = ()
     left_out: tuple[str, ...] = ()
+    unchecked: tuple[str, ...] = ()
+    made_up: tuple[str, ...] = ()
     to_do: tuple[str, ...] = ()
     code: dict[str, str] = Field(default_factory=dict[str, str])
     bundle: bytes | None = None
@@ -51,7 +54,10 @@ def benchmark_of(library: Library, wanted: str | None) -> str:
 def rounds_of(state: RunState) -> tuple[str, ...]:
     said: list[str] = []
     for item in state.rounds[1:]:
-        if item.accepted:
+        if item.adds and item.accepted:
+            left_over = {wish.id for wish in unmet(state.intent, item.code or "")}
+            said.append(f"Round {item.number} added {', '.join(name for name in item.adds if name not in left_over)}")
+        elif item.accepted:
             left = len(item.judged.open_dots) if item.judged else 0
             said.append(f"Round {item.number} was accepted, {left} open")
         else:
@@ -85,7 +91,9 @@ async def _finish(tools: Tools, journal: MemoryJournal, files: Sequence[File] | 
         files=changed,
         rounds=rounds_of(state),
         assumed=tuple(item.because for item in intent.assumptions) if intent and files is None else (),
-        left_out=intent.left_out if intent else (),
+        left_out=tuple(f"{item.what}. {item.why}" for item in (state.proof.left_out or () if state.proof else ())),
+        unchecked=without_a_check(state),
+        made_up=made_up(state),
         to_do=_to_do((file.text for file in files or ()), changed.values()),
         code={file.name: file.text for file in sorted(given, key=lambda file: file.name)},
         bundle=done.bundle,

@@ -8,8 +8,7 @@ otherwise := "does not record every management event in every region"
 
 holds contains trail.address if {
 	some trail in applies
-	trail.values.is_multi_region_trail == true
-	object.get(trail.values, "enable_logging", true) == true
+	cloudtrail.everywhere(trail)
 	every side in object.keys(cloudtrail.sides) {
 		cloudtrail.manages(trail, side)
 	}

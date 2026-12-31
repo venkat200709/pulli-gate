@@ -6,7 +6,7 @@ from urllib.parse import quote
 from pulli.gate.result import GateResult, Note, Stack
 from pulli.gate.rules import FILE
 from pulli.library import Library
-from pulli.places import Place
+from pulli.places import Place, within
 from pulli.saying import plain
 from pulli.verdict import Check
 
@@ -69,8 +69,8 @@ def headline(result: GateResult) -> str:
 def _where(folder: str, place: Place | None, links: Links | None, said: str) -> str:
     if place is None:
         return said
-    path = place.file if folder == "." else f"{folder}/{place.file}"
-    line = f"{code(place.file)} line {place.line}"
+    path = within(folder, place.file)
+    line = f"{code(path if place.file.startswith('../') else place.file)} line {place.line}"
     if links:
         line = f"[{line}]({links.repository}/blob/{quote(links.commit)}/{quote(path)}#L{place.line})"
     return f"{said}<br>{line}" if said else line
@@ -119,10 +119,13 @@ def _stack(library: Library, benchmark: str, stack: Stack, links: Links | None) 
     if held:
         listed = [f"- {library.controls[item.control].title}, {code(item.resource)}" for item in held[:MOST_ROWS]]
         lines += ["", f"<details><summary>{_held(len(held))}</summary>", "", *listed, "", "</details>"]
+    if found.scripts:
+        named = ", ".join(code(name) for name in found.scripts[:MOST_COPIED])
+        lines += ["", f"Pulli does not check what a server runs when it starts. Read that yourself: {named}"]
     if found.open:
         asked = "." if folder == "." else folder
-        repair = code(f"pulli fix {asked}")
-        lines += ["", f"To close the line, change the code or run {repair}. Then read what changed, and push it."]
+        way = f"change the code or run {code(f'pulli fix {asked}')}" if found.repairable else "change the code"
+        lines += ["", f"To close the line, {way}. Then read what changed, and push it."]
         lines += _instead(folder, found.open)
     return lines
 

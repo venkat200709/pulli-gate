@@ -33,7 +33,7 @@ from pulli.intent import (
     StaysPrivate,
     StoresFiles,
 )
-from pulli.plan import Plan, attached, first, linked, managed, values_of
+from pulli.plan import Plan, attached, first, kind_of, linked, managed, values_of
 from pulli.shapes import Frozen
 
 DEFAULT_KEY = "apply_server_side_encryption_by_default.kms_master_key_id"
@@ -111,7 +111,7 @@ def _opens_to(plan: Plan, key: str, accounts: tuple[str, ...]) -> bool:
 
 def keys_of(plan: Plan, address: str) -> set[str]:
     keys = {item["address"] for item in managed(plan) if item["type"] in {"aws_kms_key", "aws_kms_alias"}}
-    if path := KEY_PATHS.get(address.split(".")[0]):
+    if path := KEY_PATHS.get(kind_of(address)):
         used = linked(plan, address, path)
     else:
         beside = attached(plan, ENCRYPTION, address)
@@ -121,7 +121,7 @@ def keys_of(plan: Plan, address: str) -> set[str]:
 
 
 def _key_values(plan: Plan, address: str) -> list[Any]:
-    if path := KEY_PATHS.get(address.split(".")[0]):
+    if path := KEY_PATHS.get(kind_of(address)):
         return [values_of(plan, address).get(path)]
     beside = [item["values"] for item in attached(plan, ENCRYPTION, address)]
     inside = [first(values_of(plan, address).get("server_side_encryption_configuration"))]
@@ -214,8 +214,8 @@ def does(job: Job, plan: Plan, address: str, findings: Sequence[dict[str, Any]] 
             return written and _without_key(plan, address)
         case RunsEngine(engine=engine):
             return values_of(plan, address).get("engine") == engine
-        case ServesWeb():
-            return reach.serves_web(plan, address)
+        case ServesWeb(port=port):
+            return reach.serves_web(plan, address, port)
         case StaysInside():
             return reach.stays_inside(plan, address)
         case ReachedByServers(port=port, servers=servers, kept_out=kept_out):
@@ -288,10 +288,12 @@ def losses(
     present = {item["address"] for item in managed(plan)}
     wanted = [item.address for item in intent.resources] + list(baseline.resources if baseline else ())
     duties = [duty for item in intent.resources for duty in intent.duties(item)]
+    extras = () if intent.resources else tuple(item.address for item in intent.extras)
+    wanted += extras if present.isdisjoint(extras) else ()
     found = [missing(address) for address in wanted if address not in present]
     found += _unmet([*duties, *(baseline.duties if baseline else ())], present, plan, findings)
     named = [account for item in intent.resources if isinstance(item, Bucket) for account in item.read_by]
-    named += [account for item in intent.resources if isinstance(item, Key) for account in item.used_by]
+    named += [account for item in intent.resources if isinstance(item, Key | Role) for account in item.used_by]
     for address, who in rights.strangers(plan, [*named, *(baseline.accounts if baseline else ())]):
         found.append(
             Loss(resource=address, job=f"lets in {who}", does=f"keep out {who}, whom the request does not name")

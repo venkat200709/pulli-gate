@@ -1,4 +1,4 @@
-fetched: '2026-12-29'
+fetched: '2026-12-30'
 prowler:
   version: 5.55.0
   source: https://pypi.org/project/prowler/
@@ -208,3 +208,7 @@ security_hub:
       '5.4': [EC2.54]
       '5.5': [EC2.2]
       '5.7': [EC2.8]
+  beside_the_table:
+    cis-aws-5.0.0:
+      '3.8': [S3.22]
+      '3.9': [S3.23]

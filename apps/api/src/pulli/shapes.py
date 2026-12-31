@@ -9,3 +9,6 @@ class Frozen(BaseModel):
 
 def types_of(union: Any) -> frozenset[str]:
     return frozenset(kind.model_fields["type"].default for kind in get_args(get_args(union)[0]))
+
+
+Options = dict[str, int | float | str]

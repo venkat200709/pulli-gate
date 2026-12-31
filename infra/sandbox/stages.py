@@ -10,13 +10,17 @@ from concurrent.futures import ThreadPoolExecutor
 from importlib.metadata import version
 from pathlib import Path
 
-from links import fill, links, resources, stand_ins
+from links import fill, flat, links, resources, stand_ins
 from lookups import serve
 
 MOUNTED = Path("/in")
-SOURCE = MOUNTED if MOUNTED.exists() else Path("/work/in")
+DEEP = "" if MOUNTED.exists() else "a/b/c/d/e/f/g/h"
+HOME = MOUNTED if MOUNTED.exists() else Path("/work/in")
+SOURCE = HOME / DEEP
 POLICY = Path("/policy") if MOUNTED.exists() else Path("/work/policy")
-WORK = Path("/work/stack")
+WORK_HOME = Path("/work/stack")
+WORK = WORK_HOME / DEEP
+NAME = re.compile(r"(?:(?:\.\./){0,8}(?:[\w-][\w.-]*/)*)?[\w-][\w.-]*\.(?:tf|tfvars|rego)")
 
 OFFLINE = """
 provider "aws" {
@@ -61,7 +65,7 @@ class Log:
 
     def run(self, stage, args, ok=(0,)):
         started = time.monotonic()
-        done = subprocess.run(args, cwd=WORK if WORK.exists() else WORK.parent, capture_output=True, text=True)
+        done = subprocess.run(args, cwd=WORK if WORK.exists() else WORK_HOME.parent, capture_output=True, text=True)
         self.took(stage, started)
         if done.returncode == -signal.SIGKILL:
             raise StageFailed("limits", f"{stage} was stopped", [TOO_LARGE])
@@ -94,16 +98,17 @@ def problems(output):
 def receive(given=None):
     given = given or json.load(sys.stdin)
     for home, files in ((SOURCE, given["files"]), (POLICY, given.get("policies", {}))):
-        home.mkdir()
+        home.mkdir(parents=True)
         for name, text in files.items():
-            if not re.fullmatch(r"[a-z0-9_]+\.(tf|rego)", name):
+            if not NAME.fullmatch(name):
                 raise StageFailed("receive", f"{name[:80]} is not an allowed file name")
+            (home / name).parent.mkdir(parents=True, exist_ok=True)
             (home / name).write_text(text)
     return given
 
 
 def prepare(provider):
-    shutil.copytree(SOURCE, WORK)
+    shutil.copytree(HOME, WORK_HOME)
     source = "\n".join(path.read_text() for path in WORK.glob("*.tf"))
     declared = re.search(r'^\s*provider\s+"aws"', source, re.MULTILINE)
     name = "pulli_provider_override.tf" if declared else "pulli_provider.tf"
@@ -122,14 +127,15 @@ def override(address, values):
 
 def resolve(plan, log):
     test = WORK / "pulli_resolve.tftest.hcl"
+    plan.setdefault("resource_changes", [])
     given = stand_ins(plan, region_of(plan))
     test.write_text("\n".join(override(*item) for item in given.items()) + '\nrun "resolve" {\n  command = apply\n}\n')
     done = log.run("resolve", ["terraform", "test", "-json", "-verbose", f"-filter={test.name}"])
     test.unlink()
     states = [json.loads(line) for line in done.stdout.splitlines()]
     state = next(item["test_state"] for item in states if item["type"] == "test_state")
-    known = {item["address"]: item["values"] for item in resources(state["root_module"])}
-    return linked(fill(plan, known, given))
+    known = {item["address"]: item["values"] for item in resources(state.get("root_module", {}))}
+    return linked(flat(fill(plan, known, given)))
 
 
 def linked(plan):
@@ -143,6 +149,10 @@ def checkov(log, stage, args):
         ok=(0, 1),
     )
     return read_checkov(stage, done.stdout)
+
+
+def near(path):
+    return os.path.relpath(HOME / path.lstrip("/"), SOURCE)
 
 
 def read_checkov(stage, text):
@@ -159,7 +169,7 @@ def read_checkov(stage, text):
             "name": item["check_name"],
             "resource": item["resource"],
             "result": result,
-            "file": item["file_path"].lstrip("/"),
+            "file": near(item["file_path"]) if stage == "checkov_source" else item["file_path"].lstrip("/"),
             "lines": item["file_line_range"],
         }
         for result, key in (("pass", "passed_checks"), ("fail", "failed_checks"), ("skip", "skipped_checks"))
@@ -195,7 +205,7 @@ def scan(log, plan):
     with ThreadPoolExecutor(3) as pool:
         on_plan = pool.submit(checkov, log, "checkov_plan", ["--file", str(path), "--framework", "terraform_plan"])
         on_source = pool.submit(
-            checkov, log, "checkov_source", ["--directory", str(SOURCE), "--framework", "terraform"]
+            checkov, log, "checkov_source", ["--directory", str(HOME), "--framework", "terraform"]
         )
         policies = pool.submit(conftest, log, path)
         return {"plan": on_plan.result(), "source": on_source.result(), "opa": policies.result()}
@@ -228,15 +238,15 @@ def check(log):
 
 
 def validate(log):
-    receive()
-    log.run("fmt", ["terraform", "fmt", "-recursive", str(SOURCE)], ok=(0, 2))
+    names = receive()["files"]
+    log.run("fmt", ["terraform", "fmt", "-recursive", str(HOME)], ok=(0, 2))
     plan = planned(log)
-    return {"files": {path.name: path.read_text() for path in sorted(SOURCE.glob("*.tf"))}, "plan": plan}
+    return {"files": {name: (SOURCE / name).read_text() for name in sorted(names)}, "plan": plan}
 
 
 def judge(log):
     given = receive()
-    WORK.mkdir()
+    WORK.mkdir(parents=True)
     return {"findings": scan(log, given["plan"]), "tools": tools()}
 
 

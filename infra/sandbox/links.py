@@ -5,6 +5,7 @@ ACCOUNT = "000000000000"
 VALUE = object()
 OWN = ("id", "arn", "name")
 ARN_IS_ID = ("aws_iam_policy", "aws_sns_topic", "aws_secretsmanager_secret", "aws_lb", "aws_lb_target_group")
+HEX_ID = {"aws_launch_template": "lt"}
 OWN_NAMES = ("aws_s3_bucket", "aws_iam_", "aws_cloudwatch_log_group", "aws_cloudtrail")
 ALSO = {
     "aws_s3_bucket": ("bucket",),
@@ -67,6 +68,8 @@ def stand_in(item, region):
         values["arn"] = pattern.format(name=name, region=region, account=ACCOUNT)
         if kind in ARN_IS_ID:
             values["id"] = values["arn"]
+    if kind in HEX_ID and "id" in values:
+        values["id"] = f"{HEX_ID[kind]}-{hashlib.sha256(item['address'].encode()).hexdigest()[:17]}"
     values |= {
         key: f"{invented}-{key.replace('_', '-')}"
         for key in ALSO.get(kind, ())
@@ -142,8 +145,25 @@ def filled(planned, known, gap, written):
     return planned
 
 
+def configured(module, prefix=""):
+    for item in module.get("resources", []):
+        yield {**item, "address": prefix + item["address"]}
+    for name, call in module.get("module_calls", {}).items():
+        yield from configured(call["module"], f"{prefix}module.{name}.")
+
+
+def flat(plan):
+    values, code = plan["planned_values"]["root_module"], plan["configuration"]["root_module"]
+    if "child_modules" in values or "module_calls" in code:
+        values["resources"] = list(resources(values))
+        code["resources"] = list(configured(code))
+        values.pop("child_modules", None)
+        code.pop("module_calls", None)
+    return plan
+
+
 def fill(plan, known, given):
-    blocks = plan["configuration"]["root_module"].get("resources", [])
+    blocks = configured(plan["configuration"]["root_module"])
     written = {item["address"]: item.get("expressions", {}) for item in blocks}
     complete = {}
     for item in plan["resource_changes"]:

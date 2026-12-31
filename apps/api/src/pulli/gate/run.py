@@ -1,13 +1,14 @@
 import asyncio
 import os
 import sys
+from collections.abc import Iterable
 from datetime import UTC, date, datetime
 from pathlib import Path
 
 from pulli.actions import Result, Stopped, benchmark_of, check
 from pulli.exports.sarif import sarif
 from pulli.gate.comment import Links, notes_on, summary
-from pulli.gate.repository import Entry, Repository, folder_of, stacks_in
+from pulli.gate.repository import Entry, Repository, folder_of, reached, stacks_in
 from pulli.gate.result import GateResult, Stack
 from pulli.gate.rules import FILE, Rules, read_rules
 from pulli.intake import NotReadable
@@ -15,7 +16,7 @@ from pulli.library import Library
 from pulli.local import checking_tools
 from pulli.names import new_id
 from pulli.pipeline import Tools
-from pulli.places import Place
+from pulli.places import Place, within
 from pulli.saying import plain
 from pulli.settings import Settings
 from pulli.verdict import Fault, Verdict
@@ -25,10 +26,13 @@ AT_ONCE = 2
 ANNOTATED = 40
 
 
-async def _one(tools: Tools, repository: Repository, entries: list[Entry], benchmark: str) -> Result:
+async def _one(
+    tools: Tools, repository: Repository, tree: dict[str, list[Entry]], folder: str, benchmark: str
+) -> Result:
     try:
-        return await check(tools, await repository.files(entries), benchmark)
+        return await check(tools, await repository.files(tree, folder), benchmark)
     except NotReadable as error:
+        entries = tree[folder]
         meant = next((entry for entry in entries if entry.name in error.message), entries[0])
         place = Place(file=meant.name, line=1)
         fault = Fault(summary=error.message, detail=error.next_step, place=place)
@@ -43,6 +47,16 @@ async def _rules(repository: Repository, commit: str, library: Library) -> Rules
         raise Stopped(f"{FILE}: {error.message}", error.next_step) from error
 
 
+def _to_check(folders: Iterable[str], calls: dict[str, set[str]], rules: Rules, touched: set[str] | None) -> list[str]:
+    behind = {folder: reached(calls, folder) for folder in folders if rules.covers(folder)}
+    used = {home for folder, homes in behind.items() for home in homes if folder not in homes}
+    return [
+        folder
+        for folder, homes in behind.items()
+        if folder not in used and (touched is None or not touched.isdisjoint({folder, *homes}))
+    ]
+
+
 async def examine(
     tools: Tools, repository: Repository, base: str | None, today: date
 ) -> tuple[GateResult, dict[str, Result]]:
@@ -54,21 +68,18 @@ async def examine(
         await _rules(repository, head, tools.library)
     benchmark = benchmark_of(tools.library, rules.benchmark)
     touched = {folder_of(path) for path in changed}
-    stacks = {
-        folder: entries
-        for folder, entries in stacks_in(await repository.tree(head)).items()
-        if rules.covers(folder) and (base is None or folder in touched)
-    }
+    folders = stacks_in(await repository.tree(head))
+    stacks = _to_check(folders, await repository.calls(head, folders), rules, touched if base else None)
     if len(stacks) > MOST:
         said = f"{len(stacks)} stacks {'changed' if base else 'are here'}, and Pulli checks {MOST} at once"
         raise Stopped(said, "Split the change." if base else f"Name fewer of them under stacks in {FILE}.")
     places = asyncio.Semaphore(AT_ONCE)
 
-    async def work(entries: list[Entry]) -> Result:
+    async def work(folder: str) -> Result:
         async with places:
-            return await _one(tools, repository, entries, benchmark)
+            return await _one(tools, repository, folders, folder, benchmark)
 
-    results = dict(zip(stacks, await asyncio.gather(*map(work, stacks.values())), strict=True))
+    results = dict(zip(stacks, await asyncio.gather(*map(work, stacks)), strict=True))
     found = [
         Stack(folder=folder, verdict=rules.apply(folder, result.verdict, today).model_copy(update={"name": folder}))
         for folder, result in results.items()
@@ -84,13 +95,12 @@ def _value(text: str) -> str:
 def annotations(result: GateResult) -> list[str]:
     lines: list[str] = []
     for item in result.stacks:
-        prefix = "" if item.folder == "." else f"{item.folder}/"
         told = [
             *((fault.place, fault.summary, fault.detail) for fault in item.verdict.faults),
             *((check.place, check.title, check.when_open) for check in item.verdict.open),
         ]
         for place, title, text in told:
-            where = f"file={_value(prefix + place.file)},line={place.line}," if place else ""
+            where = f"file={_value(within(item.folder, place.file))},line={place.line}," if place else ""
             lines.append(f"::error {where}title={_value(plain(title))}::{_value(plain(text or title))}")
     return lines[:ANNOTATED]
 

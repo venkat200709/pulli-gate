@@ -11,7 +11,9 @@ from pulli import hcl
 from pulli.shapes import Frozen
 
 if TYPE_CHECKING:
+    from pulli.examples import Examples
     from pulli.patterns import Patterns
+    from pulli.provider import Provider
 
 
 class Benchmark(Frozen):
@@ -68,6 +70,18 @@ class Library:
         return Patterns(self.home / "patterns")
 
     @cached_property
+    def provider(self) -> "Provider":
+        from pulli.provider import Provider
+
+        return Provider(self.home / "provider.json.gz")
+
+    @cached_property
+    def examples(self) -> "Examples":
+        from pulli.examples import Examples
+
+        return Examples(self.home, self.provider)
+
+    @cached_property
     def default_benchmark(self) -> str:
         return next(name for name, item in self.benchmarks.items() if item.default)
 
@@ -84,6 +98,7 @@ class Library:
         parts = [(self.home / "mapping.yaml").read_text(), *self.policies.values()]
         parts += [self.snippet(slug, "logs") for slug in sorted(self.controls)]
         parts += [path.read_text() for path in sorted((self.home / "patterns").glob("*/*.tf"))]
+        parts += [path.read_text() for path in sorted((self.home / "extras").rglob("*.tf"))]
         return hashlib.sha256("\n".join(parts).encode()).hexdigest()[:12]
 
     @cached_property

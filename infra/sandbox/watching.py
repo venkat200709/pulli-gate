@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 
 import checkov.main
-from links import resources
+from links import configured, flat, resources, without_index
 from stages import WORK, Log, StageFailed, conftest, linked, prepare, read_checkov, receive, show, write_plan
 
 SOCKET = "/tmp/watch.sock"
@@ -52,12 +52,11 @@ def terraform(*args):
 
 def as_deployed(plan):
     root = plan["prior_state"]["values"]["root_module"]
-    written = {
-        item["address"]: item.get("expressions", {}) for item in plan["configuration"]["root_module"]["resources"]
-    }
+    blocks = configured(plan["configuration"]["root_module"])
+    written = {item["address"]: item.get("expressions", {}) for item in blocks}
     for item in resources(root):
         name = FILLED_IN.get(item["type"])
-        if name and name not in written.get(item["address"].split("[")[0], {}):
+        if name and name not in written.get(without_index(item["address"]), {}):
             item["values"].pop(name, None)
     changes = [
         {
@@ -66,7 +65,7 @@ def as_deployed(plan):
         }
         for item in resources(root)
     ]
-    return linked({**plan, "planned_values": {"root_module": root}, "resource_changes": changes})
+    return linked(flat({**plan, "planned_values": {"root_module": root}, "resource_changes": changes}))
 
 
 def readable(value, hidden):

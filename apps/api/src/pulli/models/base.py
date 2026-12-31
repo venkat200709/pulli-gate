@@ -1,7 +1,7 @@
 from collections.abc import AsyncIterator
 from typing import Any, Protocol
 
-from pulli.shapes import Frozen
+from pulli.shapes import Frozen, Options
 
 
 class Prompt(Frozen):
@@ -23,11 +23,19 @@ class Finished(Frozen):
 class ModelInfo(Frozen):
     name: str
     digest: str | None
-    options: dict[str, int | float]
+    options: Options
 
 
 class ModelUnavailable(Exception):
-    pass
+    next_step = "Check that the model is running, then continue."
+
+
+class ModelBusy(ModelUnavailable):
+    next_step = "Wait a few minutes, then continue. What is finished stays."
+
+    def __init__(self, seconds: float) -> None:
+        super().__init__("The model host takes no more work right now")
+        self.seconds = seconds
 
 
 class PromptTooLong(Exception):
