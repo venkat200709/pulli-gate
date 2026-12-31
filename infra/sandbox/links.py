@@ -5,7 +5,7 @@ ACCOUNT = "000000000000"
 VALUE = object()
 OWN = ("id", "arn", "name")
 ARN_IS_ID = ("aws_iam_policy", "aws_sns_topic", "aws_secretsmanager_secret", "aws_lb", "aws_lb_target_group")
-HEX_ID = {"aws_launch_template": "lt"}
+HEX_ID = {"aws_launch_template": "lt", "aws_transfer_server": "s"}
 OWN_NAMES = ("aws_s3_bucket", "aws_iam_", "aws_cloudwatch_log_group", "aws_cloudtrail")
 ALSO = {
     "aws_s3_bucket": ("bucket",),
@@ -70,6 +70,8 @@ def stand_in(item, region):
             values["id"] = values["arn"]
     if kind in HEX_ID and "id" in values:
         values["id"] = f"{HEX_ID[kind]}-{hashlib.sha256(item['address'].encode()).hexdigest()[:17]}"
+    if unknown.get("execution_arn") is True:
+        values["execution_arn"] = f"arn:aws:execute-api:{region}:{ACCOUNT}:{name}"
     values |= {
         key: f"{invented}-{key.replace('_', '-')}"
         for key in ALSO.get(kind, ())
