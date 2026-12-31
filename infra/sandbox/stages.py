@@ -88,7 +88,7 @@ def problems(output):
             place = item.get("range") or {}
             yield {
                 "summary": item["summary"][:300],
-                "detail": item.get("detail", "")[:1500],
+                "detail": (item.get("detail") or item["summary"][300:])[:1500],
                 "file": place.get("filename"),
                 "line": place.get("start", {}).get("line"),
                 "block": (item.get("snippet") or {}).get("context"),

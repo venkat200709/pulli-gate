@@ -49,6 +49,23 @@ def moved(code: str, before: IPv4Network, after: IPv4Network) -> str:
     return LITERAL.sub(one, code)
 
 
+def settled(code: str) -> str:
+    blocks = hcl.blocks(code)
+    for home in [block for block in blocks if block.labels[:1] == ("aws_vpc",)]:
+        inside = [
+            block for block in blocks if block.labels[:1] == ("aws_subnet",) and hcl.mentions(block, home.address)
+        ]
+        own, parts = _own(home), sorted({part for block in inside if (part := _own(block))})
+        if own is None or not parts or all(part.subnet_of(own) for part in parts):
+            continue
+        near = IPv4Network((int(parts[0].network_address), own.prefixlen), strict=False)
+        places = _laid_out(parts, near, own)
+        for block in inside:
+            if (part := _own(block)) and part in places:
+                code = code.replace(block.text, block.text.replace(f'"{part}"', f'"{places[part]}"'), 1)
+    return code
+
+
 def impossible(code: str) -> list[str]:
     networks: dict[str, IPv4Network] = {}
     subnets: dict[str, tuple[str, IPv4Network]] = {}

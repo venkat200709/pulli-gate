@@ -4,7 +4,7 @@ from pulli import hcl
 from pulli.intent import IntentSpec
 from pulli.modules import apart, folders, line_in, together
 from pulli.plan import Plan
-from pulli.repair_rule import Problem
+from pulli.repair_rule import Corrected, Problem
 from pulli.sandbox import OnStep, Sandbox, SandboxTimeout, ToolFault
 from pulli.shapes import Frozen
 
@@ -35,6 +35,7 @@ class Validated(Frozen):
     code: str
     plan: Plan | None
     problems: tuple[Problem, ...]
+    corrected: tuple[Corrected, ...] = ()
 
 
 def settings_file(intent: IntentSpec) -> str:

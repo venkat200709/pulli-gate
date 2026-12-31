@@ -8,7 +8,7 @@ from pulli.dots import Dot, DotResult
 from pulli.intake import Given
 from pulli.intent import Baseline, IntentSpec, Outside, Question
 from pulli.recipe import Recipe
-from pulli.repair_rule import Judged, Problem, Reason
+from pulli.repair_rule import Corrected, Judged, Problem, Reason
 from pulli.wishes import unmet
 
 ROUNDS, ADDITIONS = 3, 4
@@ -26,6 +26,7 @@ class Round(BaseModel):
     plan: str | None = None
     findings: str | None = None
     problems: tuple[Problem, ...] = ()
+    corrected: tuple[Corrected, ...] = ()
     judged: Judged | None = None
     newcomers: tuple[Dot, ...] = ()
     newcomer_results: tuple[DotResult, ...] = ()
@@ -107,6 +108,7 @@ def apply(state: RunState, payload: ev.Payload) -> RunState:
             item = _round(state, payload.round)
             item.validated, item.code = True, payload.code
             item.plan, item.problems = payload.plan, payload.problems
+            item.corrected = payload.corrected
         case ev.CodeChecked():
             item = _round(state, payload.round)
             item.judged, item.findings = payload.judged, payload.findings

@@ -17,8 +17,10 @@ from pulli.state import RunState
 
 EPOCH = (2026, 1, 1, 0, 0, 0)
 NO_WAY = "Pulli knows no way to build it that keeps every check closed"
+RIGHTS = {"access", "permission", "permissions", "read", "reads", "rights", "write", "writes"}
 SETTING = r"(?m)^ {2}(\w+)\s*[={]"
 ADDRESS_RANGE = "the address range "
+NOT_TAKEN = "Terraform does not take it there, or not with the value that was asked for"
 NO_TRIES_LEFT = "Pulli ran out of tries"
 NOT_CLOSED = "The rest of the stack has to be closed first"
 
@@ -38,6 +40,12 @@ def _why(state: RunState, wish: wishes.Wish) -> str:
     return NO_TRIES_LEFT if closed else NOT_CLOSED
 
 
+def _rights(code: str) -> list[hcl.Block]:
+    return [
+        block for block in hcl.blocks(code) if "aws_iam_role_policy" in block.labels and block.address[-4:] == "_may"
+    ]
+
+
 def _there(name: str, state: RunState) -> bool:
     code = state.standing.code or ""
     if name.startswith(ADDRESS_RANGE):
@@ -46,13 +54,34 @@ def _there(name: str, state: RunState) -> bool:
         return True
     kinds = [set(block.labels[0].split("_")) for block in hcl.blocks(code) if block.kind == "resource"]
     words = set(name.lower().replace("_", " ").split()) - wishes.FILLERS
+    if words & RIGHTS and any(all(word in block.text for word in words - RIGHTS) for block in _rights(code)):
+        return True
     return len(words) > 1 and any(words <= kind for kind in kinds)
 
 
+def _settings(state: RunState) -> dict[str, set[str]]:
+    return {block.address: set(re.findall(SETTING, block.text)) for block in hcl.blocks(state.standing.code or "")}
+
+
+def _said(request: str, name: str) -> bool:
+    said = set(re.findall(r"[a-z0-9]+", request.lower()))
+    return "_" in name and all({word, word.removesuffix("s")} & said for word in name.split("_"))
+
+
+def _corrected(state: RunState) -> list[NotAdded]:
+    final = _settings(state)
+    return [
+        NotAdded(what=f"{item.setting} on {item.address}", why=NOT_TAKEN)
+        for turn in state.rounds
+        if turn.accepted is not False
+        for item in turn.corrected
+        if item.address in final and item.setting not in final[item.address] and _said(state.request, item.setting)
+    ]
+
+
 def _dropped(state: RunState) -> list[NotAdded]:
-    final = {block.address: set(re.findall(SETTING, block.text)) for block in hcl.blocks(state.standing.code or "")}
+    final = _settings(state)
     extras = {item.address for item in (state.intent.extras if state.intent else ())}
-    said = set(re.findall(r"[a-z0-9]+", state.request.lower()))
     found: dict[str, NotAdded] = {}
     for item in state.rounds:
         if not item.adds or item.accepted is not False:
@@ -62,7 +91,7 @@ def _dropped(state: RunState) -> list[NotAdded]:
             if block.address not in extras or block.address not in final:
                 continue
             for name in sorted(set(re.findall(SETTING, block.text)) - final[block.address]):
-                if "_" in name and all({word, word.removesuffix("s")} & said for word in name.split("_")):
+                if _said(state.request, name):
                     what = f"{name} on {block.address}"
                     found[what] = NotAdded(what=what, why=why)
     return list(found.values())
@@ -74,7 +103,8 @@ def left_out(state: RunState) -> tuple[NotAdded, ...]:
     unmet = wishes.unmet(state.intent, state.standing.code or "")
     named = [NotAdded(what=name, why=NO_WAY) for name in state.intent.left_out if not _there(name, state)]
     missing = [NotAdded(what=wishes.said(wish), why=_why(state, wish)) for wish in unmet]
-    return (*named, *missing, *_dropped(state))
+    settings = {item.what: item for item in (*_corrected(state), *_dropped(state))}
+    return (*named, *missing, *settings.values())
 
 
 def made_up(state: RunState) -> tuple[str, ...]:
